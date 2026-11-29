@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>协同办公平台 - 通讯录</title><link rel="stylesheet" href="style.css"><script src="data.js"></script></head><body>
+<header>某市局 协同办公平台</header><nav><a href="index.html">首页</a><a href="query.html">审批查询</a><a href="contacts.html">通讯录</a><a href="leave.html">请假申请</a></nav>
+<main><h2>单位通讯录</h2>
+<div class="row"><label for="kw">姓名</label><input id="kw"> <button id="go">搜索</button></div>
+<table aria-label="通讯录"><thead><tr><th>姓名</th><th>部门</th><th>职务</th><th>分机号</th><th>手机</th></tr></thead><tbody id="tb"></tbody></table>
+<div class="pager"><button id="prev">上一页</button> <span id="pinfo"></span> <button id="next">下一页</button></div></main>
+<script>
+let page=0,list=OA_PEOPLE;const PS=10;
+function draw(){const s=list.slice(page*PS,page*PS+PS);
+ document.getElementById('tb').innerHTML=s.map(p=>'<tr><td>'+p.name+'</td><td>'+p.dept+'</td><td>'+p.title+'</td><td>'+p.ext+'</td><td>'+p.mobile+'</td></tr>').join('');
+ document.getElementById('pinfo').textContent='第 '+(page+1)+' / '+Math.max(1,Math.ceil(list.length/PS))+' 页，共 '+list.length+' 人';}
+document.getElementById('go').onclick=()=>{const k=document.getElementById('kw').value.trim();list=k?OA_PEOPLE.filter(p=>p.name.includes(k)):OA_PEOPLE;page=0;draw()};
+document.getElementById('prev').onclick=()=>{if(page>0){page--;draw()}};
+document.getElementById('next').onclick=()=>{if((page+1)*PS<list.length){page++;draw()}};
+draw();
+</script></body></html>

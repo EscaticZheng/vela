@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>财务报销系统</title>
+<style>
+html,body{margin:0;height:100%;background:#3a6ea5;font:12px/1.5 "Microsoft YaHei","SimSun","PingFang SC",sans-serif}
+.win{position:absolute;left:40px;top:24px;width:1280px;height:700px;background:#ece9d8;border:1px solid #0a246a;box-shadow:2px 2px 0 #000}
+.title{height:26px;background:linear-gradient(#0a246a,#3a6ea5);color:#fff;font-weight:bold;padding:0 8px;display:flex;align-items:center;justify-content:space-between}
+.title span.ctl{display:inline-block;width:18px;height:16px;background:#d4d0c8;color:#000;text-align:center;line-height:16px;margin-left:2px;font-weight:normal}
+.menu{padding:2px 6px;border-bottom:1px solid #aca899}.menu span{padding:1px 8px}
+.tool{padding:4px 6px;border-bottom:1px solid #aca899;display:flex;gap:4px}
+.tool button,.dlg button{font:inherit;background:#ece9d8;border:1px solid #888;padding:2px 12px;min-width:64px}
+.grid{margin:6px;background:#fff;border:1px solid #7f9db9;height:560px;overflow:auto}
+table{border-collapse:collapse;width:100%}th{background:#ece9d8;border:1px solid #aca899;font-weight:normal;padding:2px 6px;text-align:left}
+td{border-bottom:1px solid #eee;padding:2px 6px;white-space:nowrap}tr.sel td{background:#316ac5;color:#fff}
+.status{position:absolute;bottom:0;left:0;right:0;height:22px;border-top:1px solid #aca899;padding:0 8px;line-height:22px}
+.mask{position:absolute;inset:0;display:none}
+.dlg{position:absolute;left:470px;top:190px;width:420px;background:#ece9d8;border:1px solid #0a246a;box-shadow:2px 2px 0 #000;display:none}
+.dlg .body{padding:14px 18px}.dlg .r{margin:7px 0;display:flex;align-items:center}.dlg .r span{width:70px}
+.dlg input,.dlg select{font:inherit;width:240px;border:1px solid #7f9db9;padding:1px 3px}
+.dlg .btns{text-align:right;padding:0 18px 12px}.err{color:#c00;min-height:18px}
+/* 自己画的下拉框：原生 <select> 的弹出列表 headless 截图截不到，真实 Windows 下拉框是画在屏幕上的 */
+.combo{position:relative;width:240px;height:18px;border:1px solid #7f9db9;background:#fff;padding:0 3px;cursor:default;outline:none}
+.combo:focus{border-color:#316ac5}.combo .arr{position:absolute;right:0;top:0;width:16px;height:18px;background:#d4d0c8;text-align:center;font-size:9px;line-height:18px}
+.combo .list{display:none;position:absolute;left:-1px;top:19px;width:248px;background:#fff;border:1px solid #000;z-index:5}
+.combo.open .list{display:block}.combo .list div{padding:1px 4px}.combo .list div:hover,.combo .list div.hi{background:#316ac5;color:#fff}
+.msgbox{position:absolute;left:520px;top:260px;width:320px;background:#ece9d8;border:1px solid #0a246a;box-shadow:2px 2px 0 #000;display:none}
+.msgbox .body{padding:16px}.msgbox .btns{text-align:center;padding-bottom:12px}
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="title"><span>财务报销系统 v3.2 - [报销单管理]</span><span><span class="ctl">_</span><span class="ctl">□</span><span class="ctl">×</span></span></div>
+  <div class="menu"><span>文件(F)</span><span>编辑(E)</span><span>查看(V)</span><span>帮助(H)</span></div>
+  <div class="tool">
+    <button id="bNew">新建(N)</button><button id="bEdit">修改</button><button id="bDel">删除</button>
+    <button id="bSubmit">批量提交</button><button id="bRefresh">刷新</button>
+  </div>
+  <div class="grid"><table><thead><tr><th style="width:24px"></th><th>单号</th><th>报销人</th><th>费用类型</th><th>金额(元)</th><th>事由</th><th>发生日期</th><th>状态</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div class="status" id="st"></div>
+  <div class="mask" id="mask"></div>
+  <div class="dlg" id="dlg">
+    <div class="title"><span>新建报销单</span><span><span class="ctl">×</span></span></div>
+    <div class="body">
+      <div class="r"><span>报销人</span><input id="fPerson" aria-label="报销人"></div>
+      <div class="r"><span>费用类型</span><div class="combo" id="fType" tabindex="0" role="combobox" aria-label="费用类型"><span class="cv">--请选择--</span><span class="arr">▼</span>
+        <div class="list" role="listbox"><div role="option">差旅费</div><div role="option">办公用品</div><div role="option">业务招待费</div><div role="option">交通费</div><div role="option">会议费</div></div></div></div>
+      <div class="r"><span>金额</span><input id="fAmount" aria-label="金额"></div>
+      <div class="r"><span>事由</span><input id="fReason" aria-label="事由"></div>
+      <div class="r"><span>发生日期</span><input id="fDate" aria-label="发生日期"></div>
+      <div class="err" id="fErr"></div>
+    </div>
+    <div class="btns"><button id="fOk">确定</button> <button id="fCancel">取消</button></div>
+  </div>
+  <div class="msgbox" id="mb"><div class="title"><span>提示</span></div><div class="body" id="mbText"></div><div class="btns"><button id="mbOk">确定</button></div></div>
+</div>
+<script>
+window.__records = [
+  {no:'BX2026-1001',person:'张伟',type:'差旅费',amount:2380,reason:'南京调研',date:'2026-10-09',status:'已审批'},
+  {no:'BX2026-1002',person:'张伟',type:'办公用品',amount:156,reason:'打印纸、墨盒',date:'2026-10-12',status:'待提交'},
+  {no:'BX2026-1003',person:'张伟',type:'交通费',amount:64,reason:'外出送文件打车',date:'2026-10-13',status:'已提交'},
+  {no:'BX2026-1004',person:'张伟',type:'会议费',amount:900,reason:'季度工作会茶歇',date:'2026-10-15',status:'待提交'},
+  {no:'BX2026-1005',person:'张伟',type:'业务招待费',amount:620,reason:'接待省局检查组',date:'2026-10-16',status:'已退回'},
+  {no:'BX2026-1006',person:'张伟',type:'交通费',amount:42,reason:'参加培训地铁',date:'2026-10-18',status:'待提交'},
+  {no:'BX2026-1007',person:'张伟',type:'差旅费',amount:1760,reason:'宁波培训',date:'2026-10-20',status:'已审批'},
+  {no:'BX2026-1008',person:'张伟',type:'办公用品',amount:89,reason:'文件夹',date:'2026-10-21',status:'已提交'}
+];
+window.__checked = new Set(); window.__seq = 1009; window.__submits = 0;
+const $ = id => document.getElementById(id);
+const combo = $('fType');
+combo.value = '';
+function setCombo(v){ combo.value = v; combo.querySelector('.cv').textContent = v || '--请选择--'; }
+combo.addEventListener('mousedown', e => {
+  const opt = e.target.closest('[role=option]');
+  if (opt) { setCombo(opt.textContent); combo.classList.remove('open'); }
+  else combo.classList.toggle('open');
+  e.preventDefault(); combo.focus();
+});
+combo.addEventListener('keydown', e => {  // 和 Windows 下拉框一样，聚焦后上下键换选项
+  const opts = [...combo.querySelectorAll('[role=option]')].map(o => o.textContent);
+  const i = opts.indexOf(combo.value);
+  if (e.key === 'ArrowDown') setCombo(opts[Math.min(i + 1, opts.length - 1)]);
+  else if (e.key === 'ArrowUp') setCombo(opts[Math.max(i - 1, 0)]);
+  else if (e.key === 'Enter' || e.key === 'Escape') combo.classList.remove('open');
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('mousedown', e => { if (!combo.contains(e.target)) combo.classList.remove('open'); });
+function draw(){
+  $('tb').innerHTML = __records.map(r => `<tr class="row"><td><input type="checkbox" data-no="${r.no}" aria-label="选择 ${r.no}" ${__checked.has(r.no)?'checked':''}></td><td>${r.no}</td><td>${r.person}</td><td>${r.type}</td><td>${r.amount}</td><td>${r.reason}</td><td>${r.date}</td><td>${r.status}</td></tr>`).join('');
+  document.querySelectorAll('#tb input[type=checkbox]').forEach(c => c.onchange = () => { c.checked ? __checked.add(c.dataset.no) : __checked.delete(c.dataset.no); });
+  $('st').textContent = `共 ${__records.length} 条    已选 ${__checked.size} 条    当前用户：张伟（综合办公室）`;
+}
+function msg(t){ $('mbText').textContent = t; $('mask').style.display='block'; $('mb').style.display='block'; }
+$('mbOk').onclick = () => { $('mb').style.display='none'; $('mask').style.display='none'; };
+$('bNew').onclick = () => {
+  $('fPerson').value='张伟'; setCombo(''); $('fAmount').value=''; $('fReason').value=''; $('fDate').value='2026-10-26'; $('fErr').textContent='';
+  $('mask').style.display='block'; $('dlg').style.display='block';
+};
+$('fCancel').onclick = () => { $('dlg').style.display='none'; $('mask').style.display='none'; };
+$('fOk').onclick = () => {
+  const amt = Number($('fAmount').value.trim());
+  if (!$('fPerson').value.trim()) return $('fErr').textContent='报销人不能为空';
+  if (!combo.value) return $('fErr').textContent='请选择费用类型';
+  if (!(amt > 0)) return $('fErr').textContent='金额必须是大于 0 的数字';
+  if (!$('fReason').value.trim()) return $('fErr').textContent='事由不能为空';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test($('fDate').value.trim())) return $('fErr').textContent='日期格式应为 yyyy-mm-dd';
+  __records.push({no:'BX2026-'+(__seq++), person:$('fPerson').value.trim(), type:combo.value, amount:amt,
+                  reason:$('fReason').value.trim(), date:$('fDate').value.trim(), status:'待提交'});
+  $('dlg').style.display='none'; $('mask').style.display='none'; draw();
+};
+$('bSubmit').onclick = () => {
+  if (!__checked.size) return msg('请先勾选要提交的报销单');
+  let n = 0, skip = 0;
+  for (const r of __records) if (__checked.has(r.no)) { if (r.status === '待提交') { r.status = '已提交'; n++; } else skip++; }
+  __submits++; __checked.clear(); draw();
+  msg(`已提交 ${n} 张` + (skip ? `，${skip} 张不是待提交状态，已跳过` : ''));
+};
+$('bRefresh').onclick = draw;
+$('bEdit').onclick = $('bDel').onclick = () => msg('本演示环境不支持该操作');
+draw();
+</script>
+</body>
+</html>

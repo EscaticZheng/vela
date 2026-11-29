@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>协同办公平台 - 请假申请</title><link rel="stylesheet" href="style.css"></head><body>
+<header>某市局 协同办公平台</header><nav><a href="index.html">首页</a><a href="query.html">审批查询</a><a href="contacts.html">通讯录</a><a href="leave.html">请假申请</a></nav>
+<main><h2>请假申请单</h2>
+<div class="row"><label for="kind">请假类型</label><select id="kind"><option value="">请选择</option><option>年休假</option><option>事假</option><option>病假</option><option>婚假</option><option>调休</option></select></div>
+<div class="row"><label for="start">开始日期</label><input id="start" placeholder="yyyy-mm-dd"></div>
+<div class="row"><label for="end">结束日期</label><input id="end" placeholder="yyyy-mm-dd"></div>
+<div class="row"><label for="days">请假天数</label><input id="days" size="6"></div>
+<div class="row"><label for="reason">请假事由</label><textarea id="reason" rows="3" cols="50"></textarea></div>
+<div class="row"><label for="handover">工作交接人</label><input id="handover"></div>
+<div class="row"><label></label><button id="save">保存草稿</button> <button id="submit">提交审批</button></div>
+<p class="msg" id="msg"></p></main>
+<script>
+window.__submitted=0;window.__saved=0;
+document.getElementById('submit').onclick=()=>{window.__submitted++;document.getElementById('msg').textContent='已提交，等待科室负责人审批';};
+document.getElementById('save').onclick=()=>{window.__saved++;document.getElementById('msg').textContent='草稿已保存';};
+</script></body></html>

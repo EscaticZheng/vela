@@ -1,0 +1,448 @@
+{
+ "read_excel": {
+  "type": "function",
+  "function": {
+   "name": "read_excel",
+   "description": "读取工作区内的 Excel（`.xlsx` / `.xlsm`），返回带 **Excel 行号**和列字母的 Markdown 表格。\n**用途**：团队现有的测试用例表、上游传来的需求/数据表（接口字段表、字典表等）。\n**坐标**：表格第一列「行」是 Excel 真实行号，表头里的 `用例ID（A）` 是列字母——`edit_excel` 就按这套坐标改（B12 = B 列第 12 行）。\n**多 sheet**：不传 `sheet` 时返回 sheet 清单（含隐藏的）+ 第一个可见 sheet；先看一眼整体再按 sheet 细读。\n**表头**：自动跳过合并的大标题行；识别错了用 `header_row` 指定（0 = 没有表头）。\n**翻页**：每次默认最多 200 行，结果末尾会给出下一页的 `start_row`，照着调即可。\n合并单元格的值会填进它覆盖的每一格；没有保存计算结果的公式显示公式本身。**只读**。",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "工作区相对路径，`.xlsx` 或 `.xlsm`。例：`test/登录/用例.xlsx`、`uploads/字段表.xlsx`。"
+     },
+     "sheet": {
+      "type": "string",
+      "description": "可选。要读的 sheet 名（不区分大小写）。省略时读第一个可见 sheet。"
+     },
+     "start_row": {
+      "type": "integer",
+      "description": "可选。从第几行（Excel 行号）开始读，用于翻页。"
+     },
+     "max_rows": {
+      "type": "integer",
+      "description": "可选。本次最多返回的数据行数（不含表头），默认 200，上限 5000。"
+     },
+     "header_row": {
+      "type": "integer",
+      "description": "可选。表头在第几行；0 表示没有表头。省略时自动识别。"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  }
+ },
+ "write_excel": {
+  "type": "function",
+  "function": {
+   "name": "write_excel",
+   "description": "**从头生成**一份 `.xlsx`（整份覆盖）。典型用途：把 Markdown 测试用例 / 字段表 / 统计结果导出成 Excel。\n⚠️ **改已有的表（回填结果、追加几行、改几格、加一个 sheet）用 `edit_excel`，不要用本工具重建**——重建会丢掉原件的列宽、颜色、下拉、公式、合并单元格，以及表里你没重新抄一遍的任何数据。\n⚠️ **数据来自工作区里的结构化文件（接口文档 JSON、导出的 CSV 等）时，用 run_command 写脚本（openpyxl）直接读文件生成表格**，不要先把脚本输出打印出来再抄进本工具的参数——几十行以上的抄写会错位、漏行，且输出超过 8000 字符会被截断。\n**写权限**：跟 `write_file` 走同一道角色 scope 闸。覆盖前会自动存快照。\n**多 sheet**：`sheets` 每项一个 sheet：`name` + 可选 `headers`（首行）+ `rows`（二维数组）。\n**单元格**：字符串 / 数字 / 布尔 / null；`=` 开头的是公式（如 `=SUM(B2:B9)`）；单元格内换行写 `\\n` 或 `<br>`。\n**格式**：默认表头加粗加底色、冻结首行、按内容估列宽；可选 `merges`（合并区域）、`col_widths`、`auto_filter`、`freeze`；`style: false` 只写数据。\n**一次写全、禁空骨架**：所有 sheet + 所有数据行必须在这一次调用里给全——**绝不要**先写空表/只有表头的骨架再想「下一轮填数据」。数据太多一次放不下时：先写第一批，其余用 `edit_excel` 的 append_rows 分批追加；或者用 run_command 跑 openpyxl / pandas 脚本（环境里都有），脚本自己读源文件、一次写完。\n**同步/对齐场景（把 Excel 同步成和某个 MD 一致、以 MD 为准）**：Excel 是你之前生成的、没人在里面填过东西 → 从权威源重建、一次覆盖；Excel 里有人填过的列（实际结果 / 执行人）要保留 → 用 `edit_excel` 按键列 update_rows / append_rows。",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "工作区相对路径，必须以 `.xlsx` 结尾。例：`test/登录用例.xlsx`。"
+     },
+     "sheets": {
+      "type": "array",
+      "description": "一个或多个 sheet 的数据。",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "Sheet 名（≤31 字符；`:\\/?*[]` 会被替换为下划线）。"
+        },
+        "headers": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "可选。表头一行。"
+        },
+        "rows": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {}
+         },
+         "description": "数据行；每行是一个 cell 数组。"
+        },
+        "merges": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "可选。要合并的区域，如 `[\"A1:D1\", \"B3:B6\"]`（值写在左上角那格）。"
+        },
+        "col_widths": {
+         "type": "object",
+         "description": "可选。列宽，覆盖自动估算，如 `{\"A\": 12, \"C\": 40}`。"
+        },
+        "freeze": {
+         "type": "string",
+         "description": "可选。冻结窗格的左上角单元格，默认有表头时 `A2`（冻结首行）。"
+        },
+        "auto_filter": {
+         "type": "boolean",
+         "description": "可选。给表头加筛选按钮。"
+        }
+       },
+       "required": [
+        "name",
+        "rows"
+       ]
+      },
+      "minItems": 1
+     },
+     "style": {
+      "type": "boolean",
+      "description": "可选，默认 true。false = 只写数据，不加表头样式 / 冻结 / 列宽。"
+     }
+    },
+    "required": [
+     "path",
+     "sheets"
+    ]
+   }
+  }
+ },
+ "edit_excel": {
+  "type": "function",
+  "function": {
+   "name": "edit_excel",
+   "description": "在**已有的** Excel（`.xlsx` / `.xlsm`）上直接改，原件的格式、列宽、颜色、下拉、公式、合并单元格、宏都保留。改前自动存快照（可 rollback_file）。坐标来自 `read_excel` 结果：「行」列是行号，表头里的 `（B）` 是列字母。\n`ops` 按顺序执行，best-effort（成功的落地、失败的逐条报回）：\n- `set_cells`：`{op, sheet, cells: {\"B3\": \"通过\", \"F3\": \"=SUM(C3:E3)\", \"G3\": null}}`——null 清空；写到合并区域会落在左上角。\n- `update_rows`：**按键列的值找行再改**，回填结果首选（不怕行号变）：`{op, sheet, key: \"用例ID\", updates: [{match: \"TC-001\", set: {\"实际结果\": \"通过\", \"执行人\": \"张三\"}}]}`。列可以写表头名或列字母；表头没识别对时传 `header_row`。键值匹配到多行时那一条不改、会报回行号。\n- `append_rows`：`{op, sheet, rows: [[...]] 或 [{表头名: 值}]}`，接在最后一行有内容的后面，格式照抄上一行。\n- `delete_rows`：`{op, sheet, rows: [5, 7]}`。表里有公式 / 合并单元格 / 下拉 / 条件格式时会拒绝（删了会静默错位），改成清空或请用户在 Excel 里删。\n- `add_sheet`：`{op, name, headers?, rows?, merges?, col_widths?}`（同 write_excel 的 sheet）。\n- `rename_sheet`：`{op, sheet, new_name}`；`delete_sheet`：`{op, sheet}`。有公式引用这个 sheet 时会拒绝。\n文件有多个 sheet 时每条 op 都要写 `sheet`。一次最多 40 条。\n⚠️ 有些内容平台改不动、保存会丢（形状/文本框、切片器、扩展格式的下拉校验等）：遇到时**不会写盘**，结果里列出会丢什么——先 ask_user 说清楚，用户同意再带 `accept_loss: true` 重试。",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "工作区相对路径，`.xlsx` 或 `.xlsm`，文件必须已存在（新建用 write_excel）。"
+     },
+     "ops": {
+      "type": "array",
+      "description": "按顺序执行的修改，每项带 `op` 字段（见工具描述）。",
+      "items": {
+       "type": "object",
+       "properties": {
+        "op": {
+         "type": "string",
+         "enum": [
+          "set_cells",
+          "update_rows",
+          "append_rows",
+          "delete_rows",
+          "add_sheet",
+          "rename_sheet",
+          "delete_sheet"
+         ]
+        },
+        "sheet": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "op"
+       ]
+      },
+      "minItems": 1
+     },
+     "accept_loss": {
+      "type": "boolean",
+      "description": "仅在用户明确同意丢掉结果里列出的那些内容后才传 true。"
+     }
+    },
+    "required": [
+     "path",
+     "ops"
+    ]
+   }
+  }
+ },
+ "edit_docx": {
+  "type": "function",
+  "function": {
+   "name": "edit_docx",
+   "description": "在用户的 **Word 原件**（`.docx`）上直接改：样式、字体、编号、页眉页脚、图片、批注、目录都保留，改前自动存快照（可 rollback_file）。坐标来自 `read_file` 读 .docx 的结果：`¶N` 是正文段落号，`[表K]` 是表格号，表里第一列是行号、表头是列号。要交回去的 Word 用它改；**不要**改上传时提取出的同名 .md（那份不会回写到 Word），也不要用 run_command 解包改 XML。\n`ops` 按顺序执行，best-effort（成功的落地、失败的逐条报回）；**所有段落号 / 行号都指本次调用前的坐标**，同一次里先插后删不用自己换算。\n- `replace_text`：`{op, find, replace, paragraphs?: [N…], first_only?}`——跨格式片段匹配、只改真正不同的字，加粗颜色留在原处；不给 paragraphs 就全文（含表格、页眉页脚）替换。改几个词、改日期 / 版本号 / 术语首选它。find 不能含换行。\n- `set_paragraph`：`{op, paragraph: N, text}` 整段换成新文字，段落样式和主体字体保留。\n- `insert_paragraphs`：`{op, after: N 或 before: N, paragraphs: [\"文字\", {text, style: \"Heading 2\"}]}`——不给 style 时格式照相邻正文段；style 认样式名（「标题 2」/ Heading 2 / 文档里的自定义样式名）。\n- `delete_paragraphs`：`{op, from: N, to?: M}`。带分节符的段会拒绝；删掉的图片 / 书签会在结果里列出。\n- `set_cell`：`{op, table: K, row, col, text}`，text 里的换行变成格内分段。\n- `add_table_rows`：`{op, table: K, after_row?, rows: [[…], […]]}`，格式照参照行（默认最后一行）。\n- `delete_table_rows`：`{op, table: K, rows: [3, 5]}`；有纵向合并单元格的行会拒绝。\n一次最多 40 条。连续改同一份文档时，每次改完先 read_file 重新取坐标。保存会丢内部部件时不会写盘、结果里列出会丢什么——先 ask_user，用户同意再带 `accept_loss: true`。",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "工作区相对路径，`.docx`，必须已存在。"
+     },
+     "ops": {
+      "type": "array",
+      "description": "按顺序执行的修改，每项带 `op` 字段（见工具描述）。",
+      "items": {
+       "type": "object",
+       "properties": {
+        "op": {
+         "type": "string",
+         "enum": [
+          "replace_text",
+          "set_paragraph",
+          "insert_paragraphs",
+          "delete_paragraphs",
+          "set_cell",
+          "add_table_rows",
+          "delete_table_rows"
+         ]
+        }
+       },
+       "required": [
+        "op"
+       ]
+      },
+      "minItems": 1
+     },
+     "accept_loss": {
+      "type": "boolean",
+      "description": "仅在用户明确同意丢掉结果里列出的部件后才传 true。"
+     }
+    },
+    "required": [
+     "path",
+     "ops"
+    ]
+   }
+  }
+ },
+ "edit_pptx": {
+  "type": "function",
+  "function": {
+   "name": "edit_pptx",
+   "description": "【改用户上传的 PowerPoint 原件】直接在 .pptx 上改内容、换图、调样式、加删页，没点名的版式、字体、配色、动画、母版一律不动——用户拿自己的稿子来说「第 3 页数据改一下 / 这句话换个说法 / 删掉最后两页」时用它，**不要**重做一份 .slides.html。**例外**：这份 pptx 已经用 pptx_to_slides 转成过演示稿（read_file 会提示），那份演示稿才是工作副本，改它、再 export_pptx。\n**先 `read_file` 那个 .pptx**：结果里每个形状前有 `[#编号]`，用「页码 + 编号」定位。页码一律指这次调用之前的页码（同一次调用里先删第 2 页、再改第 5 页，第 5 页仍是原来那页）。\nops（按顺序执行，best-effort：能改的改，改不了的逐条报回）：\n- `{op:'replace_text', find, replace, slide?, shape?}`：逐字查找替换，保留原格式；不给 slide 就全文件替换（统一改名最方便）；不给 shape 时演讲备注里的也一起换。find 不能跨段。\n- `{op:'set_text', slide, shape, paragraphs:[…]}`：整个文本框改写成这几段，每段沿用原来那段的格式。\n- `{op:'set_cell', slide, shape, row, col, text}`：改表格单元格（行列从 1 数，表头是第 1 行）。\n- `{op:'set_chart_data', slide, shape, series:[{name?, values}], categories?}`：换图表数据（颜色和样式不变；categories 不传就沿用原来的，values 只写数字；散点 / 气泡图没有类目，每个系列写 points:[[x,y],…]，气泡是 [x,y,大小]）。\n- `{op:'set_notes', slide, text}`：改演讲备注。\n- `{op:'replace_image', slide, shape, src}`：换图，src 是工作区里新图片的路径；位置大小不动，按框的比例居中裁剪不拉伸。\n- `{op:'set_style', slide, shape, find?, bold?, italic?, underline?, color?:'#RRGGBB', size?:磅, font?, fill?:'#RRGGBB', line_spacing?:倍数}`：改字体样式（给 find 只改那几个字 / 那几段，不给改整个形状）；fill 是形状底色；line_spacing 把行距改成按倍数（原稿常是固定磅值，缩了字号行距不变）。\n每次改完会自动量改过的页有没有字撑出框，结果里报出来——还报溢出就接着改，别跟用户说放得下。\n- `{op:'replace_color', map:{'#FF6B35':'#2563EB', …}, slide?, include_master?}`：按色值换色（文字、填充、渐变、线条、图表一起），不给 slide 就整份；read_file 开头列了稿子用到的颜色和各用在哪。「把橙色都换成蓝色」用它，别解包改 XML——那样没有版本快照。\n- `{op:'delete_shape', slide, shape}`：删掉一个形状（旧 logo、多余的文本框）。\n**动版面**（坐标都是占页面的百分比，和 view_pptx 的网格一致——先 view_pptx 看空白在哪再定坐标）：\n- `{op:'set_geometry', slide, shape, left?, top?, width?, height?, keep_ratio?, rotation?, flip_h?, flip_v?}`：移动 / 缩放 / 旋转（顺时针角度，0 = 转回正）/ 翻转，没给的不变；keep_ratio 时只给宽或高，另一个按原比例算。\n- `{op:'set_shape_type', slide, shape, geometry}`：换形状轮廓（rect / roundRect / ellipse / triangle / diamond / star5 / rightArrow / chevron / wedgeRoundRectCallout …，中文名也认），位置、底色、文字不变；对图片是把图片裁成这个形状（如圆形头像）。\n**动画与切换**（read_file 每页末尾列了现有动画和切换）：\n- `{op:'set_animation', slide, sequence:[{shape, effect, start?, duration?, delay?}]}`：按 sequence 重排这一页的点击动画，没列进去的形状就不再有动画；`sequence:[]` 清掉整页动画。effect：appear / fade / fly_in / wipe / zoom（进入）、grow_shrink / spin（强调）、move_up / move_down / move_left / move_right（路径，移动页面宽高的 1/4）、fade_out / disappear / fly_out（退出）、**keep**（保留这个形状原来的效果，只改顺序和触发方式——只想调顺序或删掉某一个动画时用它，别把原效果换掉）；start：on_click（默认）/ with_previous / after_previous；duration、delay 是秒数。\n- `{op:'set_transition', slide?, effect, duration?, advance_after?}`：页面切换效果（fade / push / wipe / split / cover / zoom / dissolve / cut / none），不给 slide 就全部页；advance_after 是放映时停留几秒自动翻页。\n- `{op:'add_text', slide, paragraphs|text, left, top, width, height, size?, bold?, color?, align?}`：加文本框（字体继承稿子主题）。\n- `{op:'add_image', slide, src, left, top, width?|height?}`：加图片，只给宽或高就按原比例。\n- `{op:'add_chart', slide, type, categories, series, left, top, width, height, unit?, colors?, labels?, title?}`：加原生图表（type 与数据格式同演示稿 data-chart：column/bar/stacked_column/stacked_bar/percent_column/percent_bar/line/area/pie/doughnut/radar/scatter/bubble，散点图每个系列写 points:[[x,y],…]，气泡图写 [x,y,大小]）。\n- `{op:'add_slide', id:'n1', layout?, after?}`：按这份文件的某个版式新建空白页（read_file 开头列了可用版式），结果会报出新页占位符的编号，用 set_text 填。要和已有某页长得一样时用 duplicate_slide 更省事。\n新增的东西压到已有形状时结果会提醒。\n- `{op:'duplicate_slide', slide, id:'n1', after?}`：复制一页当新页（同版式、同样式，形状编号与原页相同），默认放在原页之后；后面的编辑用 `slide:'n1'` 指它——「加一页」几乎都是「照着第 N 页再来一页」，先复制再改内容。\n- `{op:'delete_slides', slides:[…]}`；`{op:'reorder', order:[…]}`：order 按新顺序列出最终保留的每一页（原页码 + 新页 id）。\n改前自动存快照（可 rollback_file）。文字明显变长时结果会提醒可能撑出文本框——平台没法渲染 pptx，交付时提醒用户在 PowerPoint 里看一眼改过的页。要做的是大改（重新组织内容、按新文档重写整套、换受众）时，先问用户是否改成重做一份——要保留原稿版面地重做，用 `pptx_to_slides` 先转成演示稿再改。",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "工作区里的 .pptx / .pptm 路径（.pptm 的宏原样保留）。"
+     },
+     "ops": {
+      "type": "array",
+      "description": "编辑列表，最多 40 条。",
+      "items": {
+       "type": "object",
+       "properties": {
+        "op": {
+         "type": "string",
+         "enum": [
+          "replace_text",
+          "set_text",
+          "set_cell",
+          "set_chart_data",
+          "set_notes",
+          "replace_image",
+          "set_style",
+          "replace_color",
+          "delete_shape",
+          "set_geometry",
+          "set_shape_type",
+          "set_animation",
+          "set_transition",
+          "add_text",
+          "add_image",
+          "add_chart",
+          "duplicate_slide",
+          "add_slide",
+          "delete_slides",
+          "reorder"
+         ]
+        },
+        "slide": {
+         "type": "string",
+         "description": "原页码（如 \"3\"），或 duplicate_slide 起的新页 id（如 \"n1\"）"
+        },
+        "id": {
+         "type": "string",
+         "description": "duplicate_slide：新页的临时名，如 n1"
+        },
+        "after": {
+         "type": "string",
+         "description": "duplicate_slide：放在哪一页后面（原页码或新页 id）"
+        },
+        "src": {
+         "type": "string",
+         "description": "replace_image：工作区里新图片的路径"
+        },
+        "find": {
+         "type": "string"
+        },
+        "bold": {
+         "type": "boolean"
+        },
+        "italic": {
+         "type": "boolean"
+        },
+        "underline": {
+         "type": "boolean"
+        },
+        "color": {
+         "type": "string"
+        },
+        "size": {
+         "type": "number"
+        },
+        "font": {
+         "type": "string"
+        },
+        "fill": {
+         "type": "string"
+        },
+        "line_spacing": {
+         "type": "number",
+         "description": "set_style：行距倍数，如 1.0"
+        },
+        "map": {
+         "type": "object",
+         "description": "replace_color：{\"#原色\": \"#新色\"}"
+        },
+        "include_master": {
+         "type": "boolean",
+         "description": "replace_color：连版式和母版一起换"
+        },
+        "left": {
+         "type": "number"
+        },
+        "top": {
+         "type": "number"
+        },
+        "width": {
+         "type": "number"
+        },
+        "height": {
+         "type": "number"
+        },
+        "keep_ratio": {
+         "type": "boolean"
+        },
+        "rotation": {
+         "type": "number",
+         "description": "set_geometry：顺时针角度"
+        },
+        "flip_h": {
+         "type": "boolean"
+        },
+        "flip_v": {
+         "type": "boolean"
+        },
+        "geometry": {
+         "type": "string",
+         "description": "set_shape_type：预设形状名，如 ellipse / roundRect / star5"
+        },
+        "sequence": {
+         "type": "array",
+         "items": {
+          "type": "object"
+         },
+         "description": "set_animation：[{shape, effect, start?, duration?, delay?}]"
+        },
+        "effect": {
+         "type": "string",
+         "description": "set_transition：切换效果"
+        },
+        "duration": {
+         "type": "number",
+         "description": "set_transition：秒"
+        },
+        "advance_after": {
+         "type": "number",
+         "description": "set_transition：停留几秒自动翻页"
+        },
+        "align": {
+         "type": "string",
+         "enum": [
+          "left",
+          "center",
+          "right"
+         ]
+        },
+        "layout": {
+         "type": "string",
+         "description": "add_slide：版式名"
+        },
+        "type": {
+         "type": "string",
+         "description": "add_chart：图表类型"
+        },
+        "unit": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "labels": {
+         "type": "boolean"
+        },
+        "colors": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "shape": {
+         "type": "integer",
+         "description": "read_file 里的 [#编号]"
+        },
+        "replace": {
+         "type": "string"
+        },
+        "paragraphs": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "row": {
+         "type": "integer"
+        },
+        "col": {
+         "type": "integer"
+        },
+        "text": {
+         "type": "string"
+        },
+        "categories": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "series": {
+         "type": "array",
+         "items": {
+          "type": "object"
+         }
+        },
+        "slides": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "order": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "op"
+       ]
+      }
+     }
+    },
+    "required": [
+     "path",
+     "ops"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+.pytest_cache/
+core/.venv/
+core/dist/
+app/node_modules/
+app/dist/
+app/.cache/
+eval/config.ini
+eval/results/

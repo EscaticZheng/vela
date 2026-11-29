@@ -1,0 +1,7 @@
+; 复制成 config.ini 再填。内网模型一般直连，不要代理就删掉 proxy 这一行
+[model]
+base_url = http://模型服务地址/v1
+api_key =
+model = deepseek-chat
+vision = true
+proxy =

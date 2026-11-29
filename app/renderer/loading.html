@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>轻舟 · Vela</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fefdfb; --fg: #141413; --fg-2: #2d2d2a; --muted: #64635f; --teal: #00746d;
+    --brand-bg: #141413; --brand-stroke: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --fg: #efeee9; --fg-2: #cbc9c2; --muted: #8f8d86; --teal: #2ec4b6;
+      --brand-bg: #242421; --brand-stroke: #3c3c37;
+    }
+  }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.55 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    display: flex; align-items: center; justify-content: center; -webkit-app-region: drag; user-select: none; -webkit-font-smoothing: antialiased; }
+  .box { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-family: 'Epilogue', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: -0.02em; }
+  svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+  .brand-bg { fill: var(--brand-bg); stroke: var(--brand-stroke); stroke-width: 1; }
+  .row { display: flex; align-items: center; gap: 10px; color: var(--fg-2); font-size: 14px; }
+  .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--teal); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .muted { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="brand-bg" x="0.5" y="0.5" width="23" height="23" rx="5.5"/><path d="M12.6 5.2L17.8 14.4H12.6Z" fill="#faf9f6" stroke="none"/><path d="M10.9 8.2L6.8 14.4H10.9Z" fill="#2ec4b6" stroke="none"/><path d="M5.6 16.5C8.5 18.2 15.5 18.2 18.4 16.5" stroke="#faf9f6" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>轻舟 · Vela</div>
+    <div class="row" role="status"><span class="dot" aria-hidden="true"></span>正在启动…</div>
+    <div class="muted">第一次打开会慢一些，大概半分钟。</div>
+  </div>
+</body>
+</html>

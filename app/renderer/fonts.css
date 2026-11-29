@@ -1,0 +1,11 @@
+/* 字体随安装包打包，不连公网。Epilogue 只覆盖西文与数字，中文落到系统字体 */
+@font-face { font-family: 'Epilogue'; font-weight: 400; font-display: swap;
+  src: url('vendor/fonts/epilogue-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Epilogue'; font-weight: 600; font-display: swap;
+  src: url('vendor/fonts/epilogue-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Epilogue'; font-weight: 700; font-display: swap;
+  src: url('vendor/fonts/epilogue-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap;
+  src: url('vendor/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; font-display: swap;
+  src: url('vendor/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }

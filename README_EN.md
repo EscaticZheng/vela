@@ -1,0 +1,141 @@
+<p align="center">
+  <img src="app/build/icon-256.png" width="88" height="88" alt="Vela">
+</p>
+
+<h1 align="center">Vela (轻舟)</h1>
+
+<p align="center">
+  A local-first desktop AI workspace that edits real Office files, runs scheduled routines, drives the browser, and codes in your local repositories.<br>
+  Bring any OpenAI-compatible model. Your chats, files, and history stay on your machine.
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="LICENSE">Apache-2.0 License</a>
+</p>
+
+---
+
+## See How It Works
+
+### 1. Office / General Mode: Read files, confirm before writing, undo in one click
+
+Drop in files or folders and describe the job. Before modifying anything on disk, Vela asks in plain language and snapshots the originals—so one click on **Undo** restores everything cleanly.
+
+![Office mode demo: read expense sheets, approve confirmation card, generate Excel summary with one-click undo](assets/demo-office.gif)
+
+### 2. Code Mode: Edit repositories, run tests, inspect live diffs
+
+Switch to **Code** mode and open any local folder. Every file change is tracked relative to before the conversation touched it, shown live in the right-hand diff panel with per-file undo and Git commit support.
+
+![Code mode demo: edit API endpoint, run pytest, inspect real-time diff panel](assets/demo-code.gif)
+
+---
+
+## Design Philosophy
+
+Most desktop AI tools either stop at a chat box—leaving you to copy-paste everything into Word or Excel by hand—or bury you under complex node graphs and IDE chrome.
+
+Vela aims for a quiet middle ground: **simple to look at, safe to trust, capable enough to finish real work.**
+
+- **One clean workspace, zero setup bloat**: No permanent file tree clutter, no YAML workflow syntax to learn. Drop a folder in and start talking.
+- **Human-readable confirmations & real undo**: Three permission levels (*Manual*, *Auto*, *Bypass*). Every file write snapshots the original first. Irreversible actions—deleting files, `git push`, `git reset --hard`, submitting web forms—still pause for confirmation even in *Auto* mode.
+- **Edits native Office files directly**: Reads and edits `.docx`, `.xlsx`, `.pptx`, and `.pdf` in place while preserving layouts, tables, charts, and formulas. Handles long documents page-by-page with search and a reading ledger instead of overflowing context.
+- **Two modes, one engine**: *General* mode covers document processing, web research with inline citations, an embedded browser pane, desktop UI automation, and scheduled/folder-watched routines. *Code* mode covers repo editing, command execution (sandboxed via `sandbox-exec` on macOS), background dev servers, and live Git diffs.
+- **Model-agnostic & local-first**: Works with any OpenAI-compatible endpoint—DeepSeek, OpenAI, Ollama, vLLM, LM Studio, or your own gateway. Conversations, memories, and caches live in a local SQLite database.
+
+---
+
+## Two Modes at a Glance
+
+| | General Mode (Office) | Code Mode (Dev) |
+| --- | --- | --- |
+| **Built for** | Word / Excel / PPT / PDF editing, multi-file summaries, long-doc reading, web search with citations, scheduled & file-triggered routines, browser & desktop automation | Opening local projects, editing code, running builds/tests, starting local dev servers & checking pages, multi-repo write controls |
+| **File Scope** | Only files/folders you explicitly attach (plus creating new outputs in Desktop / Documents / Downloads) | Scoped to the opened project folder (multi-repo workspaces let you choose which repos are writable) |
+| **Rollback** | Automatic pre-edit backups with one-click per-turn **Undo** | Diffs anchored to pre-conversation state; inspect, undo per-file or all, and commit from the side panel |
+| **Reuse & Memory** | Explicit notes (*Remembered*), reusable procedures, calendar/holiday-aware routines | Reads `AGENTS.md` / `VELA.md` / `CLAUDE.md` and supports parallel read-only exploration subagents |
+
+---
+
+## Quick Start
+
+Requires **Python 3.12+** ([`uv`](https://docs.astral.sh/uv/) recommended) and **Node.js 20+**. Runs on macOS and Windows.
+
+### 1. Set up the Python core
+
+```bash
+cd core
+uv venv -p 3.12 .venv
+uv pip install -p .venv/bin/python -r requirements.txt
+```
+
+### 2. Install & launch the Electron app
+
+```bash
+cd app
+npm install
+npm start
+```
+
+On first launch, Vela opens **Settings → Model**. Enter any OpenAI-compatible base URL, model name, and API key (optional for local servers like Ollama / vLLM), click **Test**, and save.
+
+> Tip: To run against an isolated data directory during development:
+> ```bash
+> VELA_USER_DATA=/tmp/vela-dev npm start
+> ```
+
+---
+
+## Packaging
+
+Build scripts bundle `python-build-standalone` alongside Electron so end users don't need Python or Node.js installed:
+
+```bash
+# macOS (arm64 by default; use ARCH=x64 for Intel)
+ARCH=arm64 app/build-mac.sh
+# Output: app/dist/Vela-<version>-mac-arm64.dmg
+
+# Windows x64 (cross-built on macOS / Linux; requires makensis)
+app/build-win.sh
+# Output: app/dist/installer/Vela-Setup-<version>.exe + portable zip
+```
+
+For team deployments, you can optionally place a `vela.json` file next to the executable to pre-configure a default model or private update feed (see `core/vela_core/config.py`).
+
+---
+
+## Architecture
+
+Vela runs as an **Electron desktop shell** paired with an **embedded local Python core**. The core listens on an ephemeral `127.0.0.1` port authenticated via a per-launch `VELA_TOKEN` environment variable. The UI communicates over localhost HTTP + SSE and is written in framework-free ES modules.
+
+```text
+vela/
+├── app/                     # Electron shell & native ES module UI
+│   ├── main.js              # Main process: spawns Python core, tray, single-instance, updater, browser pane
+│   ├── preload.js           # Sandboxed IPC bridge (window.vela)
+│   ├── pane.js              # Embedded side browser pane (Playwright over CDP)
+│   ├── updater.js           # SHA-256 verified in-app updater
+│   ├── renderer/            # Framework-free UI (chat, diff panel, memory, settings)
+│   ├── build/               # Cross-platform icons & installer artwork
+│   └── build-mac.sh / build-win.sh / installer.nsi
+├── core/                    # Python agent core & unit tests
+│   ├── vela_core/           # FastAPI server, agent loop, Office engine, longdoc, browser/desktop, sandbox
+│   └── tests/               # 430+ unit tests
+└── eval/                    # End-to-end evaluation suite (20-task benchmark + domain evals)
+```
+
+---
+
+## Tests & Benchmarks
+
+```bash
+# Run all unit tests
+core/.venv/bin/python -m pytest -q core/tests
+```
+
+An end-to-end evaluation suite covering Office files, long documents, web research, desktop automation, coding, and ask-vs-act calibration is included under [`eval/`](eval/README.md).
+
+---
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).

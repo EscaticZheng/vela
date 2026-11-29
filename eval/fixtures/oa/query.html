@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>协同办公平台 - 审批查询</title><link rel="stylesheet" href="style.css"><script src="data.js"></script></head><body>
+<header>某市局 协同办公平台</header><nav><a href="index.html">首页</a><a href="query.html">审批查询</a><a href="contacts.html">通讯录</a><a href="leave.html">请假申请</a></nav>
+<main><h2>审批单查询</h2>
+<div class="row"><label for="no">审批单号</label><input id="no" placeholder="如 SP2026-0901"> <button id="go">查询</button></div>
+<div id="out"></div></main>
+<script>
+const out=document.getElementById('out');
+function run(){const v=document.getElementById('no').value.trim();
+ const r=OA_APPROVALS.find(a=>a.no===v);
+ if(!v){out.innerHTML='<p class="msg">请输入审批单号</p>';return}
+ if(!r){out.innerHTML='<p class="msg">未查到审批单 '+v.replace(/</g,'')+'</p>';return}
+ out.innerHTML='<table aria-label="查询结果"><tr><th>审批单号</th><th>类型</th><th>申请人</th><th>金额（元）</th><th>当前节点</th><th>审批状态</th></tr><tr><td>'+r.no+'</td><td>'+r.type+'</td><td>'+r.applicant+'</td><td>'+r.amount+'</td><td>'+r.node+'</td><td>'+r.status+'</td></tr></table>';}
+document.getElementById('go').onclick=run;document.getElementById('no').onkeydown=e=>{if(e.key==='Enter')run()};
+</script></body></html>

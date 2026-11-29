@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src http://127.0.0.1:*">
+<title>轻舟 · Vela</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="titlebar">
+  <button class="icon-btn tb-side" id="sideToggle" aria-label="收起侧栏" title="收起侧栏" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/></svg></button>
+  <button class="icon-btn tb-side" id="sideNew" aria-label="新对话" title="新对话" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <div class="brand">
+    <svg class="ic ic-brand" viewBox="0 0 24 24" aria-hidden="true"><rect class="brand-bg" x="0.5" y="0.5" width="23" height="23" rx="5.5"/><path d="M12.6 5.2L17.8 14.4H12.6Z" fill="#faf9f6" stroke="none"/><path d="M10.9 8.2L6.8 14.4H10.9Z" fill="#2ec4b6" stroke="none"/><path d="M5.6 16.5C8.5 18.2 15.5 18.2 18.4 16.5" stroke="#faf9f6" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>
+    轻舟 · Vela
+  </div>
+  <span class="tb-sep" aria-hidden="true"></span>
+  <nav class="mode-seg" id="modeSeg" aria-label="模式">
+    <button data-mode="chat" aria-pressed="true" title="通用模式：文档处理、文件夹汇总、上网查资料、例行任务等"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg><span>通用</span></button>
+    <button data-mode="code" aria-pressed="false" title="代码模式：打开项目文件夹读改代码、跑命令、看改动、提交"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8l-4 4 4 4M15.5 8l4 4-4 4M13.5 6l-3 12"/></svg><span>代码</span></button>
+  </nav>
+  <div class="titlebar-right">
+    <button class="tb-pane" id="paneToggle" aria-label="浏览器" title="打开或收起内置浏览器" aria-pressed="false" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></svg><span>浏览器</span></button>
+    <div class="winbtns" id="winbtns">
+      <button data-win="min" aria-label="最小化"><svg class="ic" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+      <button data-win="max" aria-label="最大化"><svg class="ic" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button>
+      <button data-win="close" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<div id="shell">
+  <aside id="sidebar">
+    <button class="btn btn-sec btn-wide" id="newChat">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新对话<span class="kbd" id="newChatKbd">Ctrl N</span>
+    </button>
+    <button class="btn btn-sec btn-wide" id="openFolder" hidden>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>打开文件夹
+    </button>
+    <div class="side-nav" aria-label="功能入口">
+      <button class="side-row" id="openRoutines">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/></svg>例行任务<span class="side-row-n"></span>
+      </button>
+      <button class="side-row" id="openMemory">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>技能与记忆<span class="side-row-n"></span>
+      </button>
+    </div>
+    <label class="search">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+      <input type="search" id="searchInput" placeholder="搜索对话" aria-label="搜索对话">
+    </label>
+    <div id="archiveHead" class="arch-head" hidden>
+      <button type="button" class="icon-btn" id="archiveBack" aria-label="返回对话列表" title="返回对话列表"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <span class="arch-head-t">已归档<span class="arch-head-n" id="archiveHeadCount"></span></span>
+      <button type="button" class="arch-manage" id="archiveManage" hidden>管理</button>
+    </div>
+    <div id="batchHead" class="batch-head" hidden>
+      <label class="batch-all"><input type="checkbox" class="vela-chk" id="batchAll"><span>全选</span></label>
+      <span class="batch-cnt" id="batchCount">已选 0 项</span>
+      <button type="button" class="batch-done" id="batchDone">完成</button>
+    </div>
+    <div id="rtMissed" aria-live="polite"></div>
+    <nav id="threadList" aria-label="对话列表"></nav>
+    <div id="batchFoot" class="batch-foot" hidden></div>
+    <button type="button" class="side-row side-arch" id="openArchived" hidden>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/></svg>已归档<span class="side-row-n" id="archivedCount"></span>
+    </button>
+    <div class="side-foot">
+      <button type="button" class="side-foot-text" id="modelLabel">未连接模型</button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换浅色或深色外观" title="切换外观">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="openSettings" aria-label="设置" title="设置">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4.4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <section id="memPage" aria-labelledby="memTitle" hidden>
+      <div class="mp-scroll">
+        <div class="col mp-col">
+          <header class="mp-head">
+            <button type="button" class="icon-btn" id="memoryClose" aria-label="回到对话" title="回到对话（Esc）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <h1 id="memTitle">例行任务</h1>
+            <span class="spacer"></span>
+            <label class="search mp-search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+              <input type="search" id="memorySearch" placeholder="搜索" aria-label="搜索"></label>
+          </header>
+          <nav class="mp-tabs" id="memTabs" role="tablist" aria-label="分类">
+            <button role="tab" data-tab="skills" aria-selected="true">技能<span class="n"></span></button>
+            <button role="tab" data-tab="procs" aria-selected="false">学会的做法<span class="n"></span></button>
+            <button role="tab" data-tab="notes" aria-selected="false">记住的事<span class="n"></span></button>
+          </nav>
+          <div class="mp-intro">
+            <p class="muted" id="memIntro"></p>
+            <button type="button" class="btn btn-sec btn-sm" id="memoryAdd" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加一条</button>
+          </div>
+          <div id="memBoot" hidden></div>
+          <div id="memoryList" role="tabpanel"></div>
+        </div>
+      </div>
+    </section>
+    <section id="setPage" aria-labelledby="setPageTitle" hidden>
+      <div class="mp-scroll">
+        <div class="col mp-col">
+          <header class="mp-head">
+            <button type="button" class="icon-btn" id="setPageClose" aria-label="回到对话" title="回到对话（Esc）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <h1 id="setPageTitle">设置</h1>
+          </header>
+          <nav class="mp-tabs" id="setTabs" role="tablist" aria-label="设置分类">
+            <button type="button" role="tab" data-set-tab="model" aria-selected="true">模型</button>
+            <button type="button" role="tab" data-set-tab="general" aria-selected="false">常规</button>
+            <button type="button" role="tab" data-set-tab="about" aria-selected="false">帮助与更新<i class="set-dot" id="setUpdateDot" hidden></i></button>
+          </nav>
+          <section class="set-pane" data-set-pane="model" role="tabpanel">
+            <p class="set-why" id="setWhy" hidden></p>
+            <div class="mp-intro">
+              <p class="muted">配置任意 OpenAI 兼容的模型服务（如 DeepSeek、OpenAI、Ollama、vLLM 等），可添加多个随时切换，下一句话起生效。</p>
+              <button type="button" class="btn btn-sec btn-sm" id="modelAdd"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加模型服务</button>
+            </div>
+            <div id="modelCards"></div>
+            <datalist id="modelNames"></datalist>
+          </section>
+          <section class="set-pane" data-set-pane="general" role="tabpanel" hidden>
+    <div class="set-card">
+      <div class="set-row">
+        <div class="set-row-t"><strong>外观</strong><p class="muted">切换浅色或深色界面，也可以跟随系统自动切换。</p></div>
+        <div class="seg" role="radiogroup" aria-label="外观模式" id="themeSeg">
+          <button type="button" role="radio" data-theme-val="system" aria-checked="true">跟随系统</button>
+          <button type="button" role="radio" data-theme-val="light" aria-checked="false">浅色</button>
+          <button type="button" role="radio" data-theme-val="dark" aria-checked="false">深色</button>
+        </div>
+      </div>
+    </div>
+    <div class="set-card win-only">
+      <div class="set-row-t"><strong>点窗口右上角的关闭按钮时</strong><p class="muted">收到托盘后，例行任务到点照常做；点右下角的轻舟图标打开，在它的菜单里选「退出」才彻底关掉。</p></div>
+      <div class="radio-col" role="radiogroup" aria-label="点关闭按钮时" id="closeAction">
+        <label class="radio"><input type="radio" name="closeAction" value="tray"> 收到托盘，在后台继续运行</label>
+        <label class="radio"><input type="radio" name="closeAction" value="quit"> 退出 轻舟</label>
+        <label class="radio"><input type="radio" name="closeAction" value="ask"> 每次都问我</label>
+      </div>
+    </div>
+  </section>
+          <section class="set-pane" data-set-pane="about" role="tabpanel" hidden>
+    <div class="set-card">
+      <div class="set-row set-update">
+        <div class="set-row-t"><strong>版本 <span id="appVersion"></span></strong><p class="muted" id="updateMsg" aria-live="polite">检查是否有新版本可用。</p></div>
+        <button type="button" class="btn btn-sec btn-sm" id="checkUpdate">检查更新</button>
+        <button type="button" class="btn btn-sec btn-sm" id="cancelUpdate" hidden>取消</button>
+        <button type="button" class="btn btn-pri btn-sm" id="downloadUpdate" hidden>下载并更新</button>
+        <button type="button" class="btn btn-pri btn-sm" id="installUpdate" hidden>重启并更新</button>
+      </div>
+      <div class="update-bar" id="updateBar" hidden><i></i></div>
+      <p class="muted update-alt" id="updateAlt" hidden><a href="#" id="browserUpdate">用浏览器下载</a></p>
+      <div class="update-notes" id="updateNotes" hidden></div>
+    </div>
+    <div class="set-card">
+      <div class="set-row">
+        <div class="set-row-t"><strong>遇到问题</strong><p class="muted">把 AI 做过的每一步打包发给技术支持，不含密钥。</p></div>
+        <button type="button" class="btn btn-sec btn-sm" id="openExport">导出操作记录…</button>
+      </div>
+    </div>
+  </section>
+        </div>
+      </div>
+    </section>
+    <div id="codeBar" hidden>
+      <span class="mono cb-path" id="cbPath"></span>
+      <span class="cb-branch" id="cbBranch" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-6 3-12 6"/></svg><span></span></span>
+      <span class="pill pill-ok" id="cbWritable">可写</span>
+      <button class="btn btn-sec btn-sm" id="cbRepos" hidden></button>
+      <button class="btn btn-sec btn-sm" id="procChip" hidden><span class="dot-live" aria-hidden="true"></span><span></span></button>
+      <button class="btn btn-sec btn-sm cb-changes-btn" id="panelToggle" aria-pressed="true" title="打开或收起右侧改动面板"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9.5 13h5M12 10.5v5M9.5 17.5h5"/></svg><span>改动</span><span class="mono cb-diff-count" id="panelToggleCount"></span></button>
+    </div>
+    <div id="archiveBar" hidden>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/></svg>
+      <span class="ab-text">这个对话已归档，发新消息会自动恢复</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec btn-sm" id="abUnarchive">取消归档</button>
+      <button type="button" class="btn btn-sec btn-sm ab-del" id="abDelete">删除</button>
+    </div>
+    <div id="scroller">
+      <div id="welcome" class="col">
+        <h1 id="welcomeTitle">今天要做什么？</h1>
+        <div id="draftGroupBanner" class="draft-grp" hidden></div>
+        <div class="welcome-composer-slot"></div>
+        <div class="cards" id="starterCards"></div>
+        <div id="codeWelcome" hidden>
+          <p class="muted">打开一个现有项目的文件夹，或者新建一个空项目从零做起。它在这个文件夹里读代码、改文件、跑命令、把做好的页面跑起来看；改动都在右边列出来，随时能全部撤销。</p>
+          <div class="cw-actions">
+            <button class="btn btn-pri" id="openFolderBig"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>打开文件夹</button>
+            <button class="btn btn-sec" id="newProjectBig"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新建项目</button>
+          </div>
+          <div id="recentFolders"></div>
+        </div>
+        <p class="foot-note">本地桌面运行 · 对话与文件保存在本机</p>
+      </div>
+      <div id="thread" class="col" hidden></div>
+    </div>
+    <nav id="msgNav" aria-label="对话消息跳转" hidden></nav>
+
+    <div id="bottom">
+      <button type="button" id="scrollBottomBtn" class="scroll-bottom" aria-label="回到底部" aria-hidden="true" tabindex="-1">
+        <span class="sb-dot" aria-hidden="true"></span>
+        <svg class="ic sb-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/></svg>
+        <span class="sb-label">回到底部</span>
+      </button>
+      <div class="col">
+        <div id="statusBar" role="status" hidden>
+          <span class="dot" aria-hidden="true"></span>
+          <span id="statusText"></span>
+          <span class="mono" id="statusClock"></span>
+        </div>
+        <div id="composer">
+          <div id="chips"></div>
+          <div id="pastedImgs" aria-label="随这句话一起发的图片"></div>
+          <div id="slashMenu" role="listbox" aria-label="已装的技能" hidden></div>
+          <label for="input" class="sr-only">输入要做的事</label>
+          <textarea id="input" rows="3" placeholder="说说要做的事，或把文件、文件夹拖进来"></textarea>
+          <div class="composer-bar">
+            <button class="btn btn-sec btn-sm" id="addFiles"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7l-7.5 7.5a2 2 0 0 0 2.8 2.8L19 9.6a4 4 0 0 0-5.6-5.6L5.6 11.7a6 6 0 0 0 8.5 8.5L20 14"/></svg>添加文件</button>
+            <button class="btn btn-sec btn-sm" id="addFolder"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>选文件夹</button>
+            <span id="permWrap">
+              <button class="btn btn-sec btn-sm" id="permBtn" aria-haspopup="menu" aria-expanded="false"><span id="permLabel">手动</span><svg class="ic pm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+              <div id="permMenu" role="menu" aria-label="模式" hidden></div>
+            </span>
+            <span id="thinkWrap">
+              <button class="btn btn-sec btn-sm" id="thinkBtn" aria-haspopup="menu" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0012 3z"/></svg><span id="thinkLabel">思考 · 高</span><svg class="ic pm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+              <div id="thinkMenu" role="menu" aria-label="思考" hidden></div>
+            </span>
+            <span id="exploreWrap">
+              <button class="btn btn-sec btn-sm" id="exploreBtn" aria-haspopup="menu" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v4a3 3 0 003 3h6a3 3 0 013 3v4M6 19v-7"/><circle cx="6" cy="5" r="1.6"/><circle cx="18" cy="19" r="1.6"/><circle cx="6" cy="19" r="1.6"/></svg><span id="exploreLabel">并行 · 自动</span><svg class="ic pm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+              <div id="exploreMenu" role="menu" aria-label="并行调查" hidden></div>
+            </span>
+            <span class="hint" id="composerHint">Enter 发送 · Shift Enter 换行</span>
+            <button class="btn btn-sec" id="stopBtn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>停止</button>
+            <button class="btn btn-pri btn-icon" id="sendBtn" aria-label="发送"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="dropMask" hidden><div>松开鼠标，把这些文件交给它处理</div></div>
+  </main>
+
+  <aside id="changes" aria-label="改动" hidden>
+    <div class="pn-head">
+      <div class="pn-tabs" role="tablist" aria-label="面板视图">
+        <button class="pn-tab" data-tab="diff" aria-pressed="true">改动<span class="mono pn-tab-n" id="diffTabCount"></span></button>
+        <button class="pn-tab" data-tab="term" aria-pressed="false">终端<span class="mono pn-tab-n" id="termTabCount"></span></button>
+        <button class="pn-tab" data-tab="proc" aria-pressed="false">运行中<span class="mono pn-tab-n" id="procTabCount"></span></button>
+      </div>
+      <span class="spacer"></span>
+      <div class="pn-head-tools">
+        <button class="icon-btn pn-tool" id="wrapToggle" aria-pressed="true" aria-label="自动换行" title="已开启自动换行，点一下改回横向滚动"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h12a3 3 0 0 1 0 6h-3"/><path d="M15 15l-3 3 3 3M4 18h5"/></svg></button>
+        <button class="icon-btn pn-tool" id="wideToggle" aria-pressed="false" aria-label="加宽显示" title="加宽改动面板"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/></svg></button>
+        <button class="icon-btn pn-close" id="closePanel" aria-label="收起改动面板" title="收起"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+      </div>
+    </div>
+    <div class="pn-bar" id="changesBar" hidden>
+      <div class="pn-summary" id="diffSummary"></div>
+      <div class="pn-bar-acts">
+        <button class="pn-act-btn" id="toggleAllFiles" hidden></button>
+        <button class="btn btn-sec btn-sm pn-undo-all" id="undoAllBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>全部撤销</button>
+        <button class="btn btn-pri btn-sm pn-commit" id="commitBtn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>提交</button>
+      </div>
+    </div>
+    <div id="changesBody"></div>
+  </aside>
+  <aside id="webPane" aria-label="浏览器" hidden>
+    <div class="pn-head wp-head">
+      <button class="icon-btn" id="wpBack" aria-label="后退" title="后退" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button class="icon-btn" id="wpReload" aria-label="刷新" title="刷新"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button>
+      <div class="wp-addr"><span class="wp-title" id="wpTitle">浏览器</span><span class="mono wp-url" id="wpUrl"></span></div>
+      <button class="icon-btn" id="wpShowFolder" aria-label="在文件夹中显示" title="在文件夹中显示" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      <button class="icon-btn" id="wpExternal" aria-label="用系统浏览器打开这一页" title="用系统浏览器打开这一页"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8"/><path d="M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4"/></svg></button>
+      <button class="icon-btn" id="wpClose" aria-label="收起浏览器" title="收起"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </div>
+    <p class="wp-note" id="wpNote">AI 用浏览器时就在这里，你也可以直接点、直接输入。</p>
+    <div id="wpBody"><p class="pn-empty">还没有打开网页。让它查资料、登录网页系统时，网页会显示在这里。</p></div>
+  </aside>
+</div>
+
+
+<dialog id="closeDlg" class="close-dlg" aria-labelledby="cdTitle">
+  <h2 id="cdTitle">关闭窗口</h2>
+  <p class="muted">轻舟 是收到托盘里接着运行，还是直接退出？</p>
+  <div class="cd-opts">
+    <button type="button" class="cd-opt" data-close="tray">
+      <span class="cd-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18M15 18h3"/></svg></span>
+      <span class="cd-t"><b>收到托盘</b><small>窗口关掉，在后台接着运行；点屏幕右下角的 N 图标再打开</small></span>
+    </button>
+    <button type="button" class="cd-opt" data-close="quit">
+      <span class="cd-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/></svg></span>
+      <span class="cd-t"><b>退出 轻舟</b><small id="cdQuitNote">完全关掉，下次从桌面或开始菜单打开</small></span>
+    </button>
+  </div>
+  <label class="radio cd-remember"><input type="checkbox" id="cdRemember" checked> 记住我的选择，不再询问（在设置「常规」里能改）</label>
+</dialog>
+
+<dialog id="loginDlg">
+  <form method="dialog">
+    <h2>开机时自动打开 轻舟？</h2>
+    <p class="muted">例行任务要 轻舟 开着才会按时做。关掉窗口时它会留在<span class="tray-word">托盘</span>里；开机时也可以让它自己在后台打开，不弹窗口。</p>
+    <p class="muted">以后在<span class="tray-word">托盘</span>图标的菜单里、或侧栏「例行任务」里随时能改。</p>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" id="loginNo">不用</button>
+      <button type="button" class="btn btn-pri" id="loginYes">开机时打开</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="exportDlg">
+  <form method="dialog" id="exportForm">
+    <h2>导出操作记录</h2>
+    <p class="muted">打包成一个压缩包，默认存到桌面。</p>
+    <div class="radio-col" role="radiogroup" aria-label="导出哪些对话">
+      <label class="radio"><input type="radio" name="range" value="current" id="exportCurrent"> 当前这个对话</label>
+      <label class="radio"><input type="radio" name="range" value="recent" checked> 最近 7 天的全部对话</label>
+    </div>
+    <p class="muted export-note">里面有：你说的话、AI 每一步做了什么、改了哪些文件、出错信息、程序日志。AI 读到的文件内容片段也在里面，文件本身不在。密钥不导出。</p>
+    <p id="exportMsg" class="muted" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" id="exportCancel">取消</button>
+      <button type="submit" class="btn btn-pri" id="exportSubmit">导出</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="commitDlg">
+  <form method="dialog" id="commitForm">
+    <h2>提交改动</h2>
+    <p id="commitMsg" class="muted" aria-live="polite"></p>
+    <label>提交说明<input name="message" autocomplete="off" required></label>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" id="commitCancel">先不提交</button>
+      <button type="submit" class="btn btn-pri" id="commitSubmit">提交</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="repoDlg">
+  <form method="dialog" id="repoForm">
+    <h2>这次要改哪几个仓库？</h2>
+    <p class="muted">每个仓库通常是一个单独的服务。没勾的 AI 能看、能搜，但不能改；做的过程中要改别的仓库，它会先交计划请你批准。顶上随时能改。</p>
+    <div class="radio-col repo-list" id="repoList"></div>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" id="repoNone">先都只读</button>
+      <button type="submit" class="btn btn-pri" id="repoOk">确定</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="projectDlg">
+  <form method="dialog" id="projectForm">
+    <h2>新建项目</h2>
+    <p class="muted" id="projectMsg" aria-live="polite"></p>
+    <label>项目名<input name="pname" autocomplete="off" placeholder="比如：会议室预约" required maxlength="60"></label>
+    <div class="dlg-actions">
+      <button type="button" class="btn btn-sec" id="projectPick">换个位置…</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" id="projectCancel">取消</button>
+      <button type="submit" class="btn btn-pri" id="projectSubmit">新建</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="sessionMenu" class="ctx-menu" role="menu" aria-label="对话操作" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
