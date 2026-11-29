@@ -1,43 +1,64 @@
-"""Mac 菜单栏图标（template）：生成 assets/trayTemplate*.png。用法：core/.venv/bin/python app/scripts/tray-icon.py box app/assets
-与菜单栏里别的图标一个风格：纯黑 + 透明，系统按菜单栏深浅自己染色。超采样画再缩小，边缘才平滑。"""
+"""生成系统托盘图标：macOS 菜单栏模板图标（trayTemplate*.png）与 Windows 彩色托盘图标（tray*.png）。
+
+用法：
+    core/.venv/bin/python app/scripts/tray-icon.py app/assets
+"""
+from __future__ import annotations
+
 import sys
+from pathlib import Path
 from PIL import Image, ImageDraw
 
 K = 32  # 超采样倍数
 
 
-def line(d, a, b, w):
-    d.line([a, b], fill=255, width=int(w))
-    for x, y in (a, b):  # 圆头
-        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=255)
-
-
-def glyph(px, style):
+def draw_sail_template(px: int) -> Image.Image:
+    """macOS 菜单栏纯黑模板图标（系统按深浅色自动反白染色）：双帆 + 轻舟船身剪影。"""
     S = px * K
-    u = S / 24  # 按 24 格的设计稿坐标画
+    u = S / 24.0
     m = Image.new("L", (S, S), 0)
     d = ImageDraw.Draw(m)
-    if style == "n":  # 只有那个 N：和右边的企鹅、猫一样是个剪影
-        w = 3.3 * u
-        pts = [(6.5 * u, 19 * u), (6.5 * u, 5 * u), (17.5 * u, 19 * u), (17.5 * u, 5 * u)]
-        for a, b in zip(pts, pts[1:]):
-            line(d, a, b, w)
-    else:  # 圆角方块里镂空一个 N：和应用图标同一个轮廓
-        d.rounded_rectangle([1.5 * u, 1.5 * u, 22.5 * u, 22.5 * u], radius=5.5 * u, fill=255)
-        hole = Image.new("L", (S, S), 0)
-        h = ImageDraw.Draw(hole)
-        w = 2.6 * u
-        pts = [(8 * u, 17 * u), (8 * u, 7 * u), (16 * u, 17 * u), (16 * u, 7 * u)]
-        for a, b in zip(pts, pts[1:]):
-            line(h, a, b, w)
-        m.paste(0, mask=hole)
+    # 主帆（右高）
+    d.polygon([(12.4 * u, 3.2 * u), (19.0 * u, 14.4 * u), (12.4 * u, 14.4 * u)], fill=255)
+    # 前帆（左低）
+    d.polygon([(10.6 * u, 6.8 * u), (5.4 * u, 14.4 * u), (10.6 * u, 14.4 * u)], fill=255)
+    # 船身（流线轻舟）
+    d.polygon([
+        (3.8 * u, 16.0 * u),
+        (20.6 * u, 16.0 * u),
+        (17.6 * u, 19.6 * u),
+        (6.6 * u, 19.6 * u),
+    ], fill=255)
     m = m.resize((px, px), Image.LANCZOS)
     out = Image.new("RGBA", (px, px), (0, 0, 0, 0))
     out.putalpha(m)
     return out
 
 
+def draw_color_tray(src: Image.Image, px: int) -> Image.Image:
+    """Windows 托盘彩色图标：从源图裁圆角缩小。"""
+    ss = 4
+    s = px * ss
+    im = src.convert("RGBA").resize((s, s), Image.LANCZOS)
+    mask = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=round(s * 0.22), fill=255)
+    im.putalpha(mask)
+    return im.resize((px, px), Image.LANCZOS)
+
+
+def main() -> int:
+    dest = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "assets")
+    dest.mkdir(parents=True, exist_ok=True)
+    draw_sail_template(18).save(dest / "trayTemplate.png", optimize=True)
+    draw_sail_template(36).save(dest / "trayTemplate@2x.png", optimize=True)
+    src_path = Path(__file__).resolve().parents[1] / "build" / "icon-source.png"
+    if src_path.exists():
+        src = Image.open(src_path)
+        draw_color_tray(src, 16).save(dest / "tray.png", optimize=True)
+        draw_color_tray(src, 32).save(dest / "tray@2x.png", optimize=True)
+    print("已生成托盘图标：", ", ".join(p.name for p in sorted(dest.iterdir())))
+    return 0
+
+
 if __name__ == "__main__":
-    style, dest = sys.argv[1], sys.argv[2]
-    glyph(18, style).save(f"{dest}/trayTemplate.png")
-    glyph(36, style).save(f"{dest}/trayTemplate@2x.png")
+    sys.exit(main())
