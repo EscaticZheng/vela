@@ -12,23 +12,34 @@ from PIL import Image, ImageDraw
 K = 32  # 超采样倍数
 
 
-def draw_sail_template(px: int) -> Image.Image:
-    """macOS 菜单栏纯黑模板图标（系统按深浅色自动反白染色）：双帆 + 轻舟船身剪影。"""
+def _quad_bezier(p0, p1, p2, steps: int = 48):
+    return [
+        (
+            (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t ** 2 * p2[0],
+            (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t ** 2 * p2[1],
+        )
+        for t in (i / steps for i in range(steps + 1))
+    ]
+
+
+def draw_sail_v_template(px: int) -> Image.Image:
+    """macOS 菜单栏纯黑模板图标（系统按深浅色自动反白染色）：竞速双帆 V 剪影。"""
     S = px * K
-    u = S / 24.0
+    u = S / 100.0
     m = Image.new("L", (S, S), 0)
     d = ImageDraw.Draw(m)
-    # 主帆（右高）
-    d.polygon([(12.4 * u, 3.2 * u), (19.0 * u, 14.4 * u), (12.4 * u, 14.4 * u)], fill=255)
-    # 前帆（左低）
-    d.polygon([(10.6 * u, 6.8 * u), (5.4 * u, 14.4 * u), (10.6 * u, 14.4 * u)], fill=255)
-    # 船身（流线轻舟）
-    d.polygon([
-        (3.8 * u, 16.0 * u),
-        (20.6 * u, 16.0 * u),
-        (17.6 * u, 19.6 * u),
-        (6.6 * u, 19.6 * u),
-    ], fill=255)
+    left_sail = (
+        [(16.0 * u, 13.0 * u)]
+        + _quad_bezier((16.0 * u, 13.0 * u), (11.5 * u, 50.0 * u), (40.5 * u, 87.0 * u))
+        + [(52.5 * u, 87.0 * u), (34.5 * u, 37.5 * u), (16.0 * u, 13.0 * u)]
+    )
+    right_sail = (
+        [(84.0 * u, 18.0 * u)]
+        + _quad_bezier((84.0 * u, 18.0 * u), (85.5 * u, 53.0 * u), (60.5 * u, 85.0 * u))
+        + [(54.0 * u, 66.5 * u), (66.5 * u, 36.0 * u), (84.0 * u, 18.0 * u)]
+    )
+    d.polygon(left_sail, fill=255)
+    d.polygon(right_sail, fill=255)
     m = m.resize((px, px), Image.LANCZOS)
     out = Image.new("RGBA", (px, px), (0, 0, 0, 0))
     out.putalpha(m)
@@ -36,7 +47,6 @@ def draw_sail_template(px: int) -> Image.Image:
 
 
 def draw_color_tray(src: Image.Image, px: int) -> Image.Image:
-    """Windows 托盘彩色图标：从源图裁圆角缩小。"""
     ss = 4
     s = px * ss
     im = src.convert("RGBA").resize((s, s), Image.LANCZOS)
@@ -49,8 +59,8 @@ def draw_color_tray(src: Image.Image, px: int) -> Image.Image:
 def main() -> int:
     dest = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "assets")
     dest.mkdir(parents=True, exist_ok=True)
-    draw_sail_template(18).save(dest / "trayTemplate.png", optimize=True)
-    draw_sail_template(36).save(dest / "trayTemplate@2x.png", optimize=True)
+    draw_sail_v_template(18).save(dest / "trayTemplate.png", optimize=True)
+    draw_sail_v_template(36).save(dest / "trayTemplate@2x.png", optimize=True)
     src_path = Path(__file__).resolve().parents[1] / "build" / "icon-source.png"
     if src_path.exists():
         src = Image.open(src_path)
