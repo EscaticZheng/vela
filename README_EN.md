@@ -33,6 +33,8 @@ Switch to **Code** mode and open any local folder. Every file change is tracked 
 
 Switch to **Chat** mode for everyday conversation with zero local tool overhead: it saves tokens, never modifies files on disk, and optionally supports web search (including vertical search for WeChat Official Accounts and Bilibili, plus Bilibili video key-content extraction) as well as read-only reference files and images.
 
+![Chat mode demo: switch tones and personas, toggle web search, and receive memory-aware answers with inline citations](assets/demo-talk.gif)
+
 - **Tones & Custom Personas**: Choose from 5 built-in tones (*Natural*, *Concise*, *Warm*, *Candid*, *Rigorous*) or create custom personas—each with its own isolated memory layer and an optional toggle to share your base profile.
 - **Human-like Long-term Memory & Incognito**: Memories are ranked by importance and evolve with a natural forgetting curve and recall reinforcement. Start an **Incognito** chat anytime to neither read nor record memory.
 - **One-Click Mode Handoff & Chat History Import**: When a casual conversation turns into real file work or coding, hand off the thread context directly into **General** or **Code** mode. You can also import your exported DeepSeek web chat history (folder / ZIP / JSON) directly into local SQLite from Settings.
