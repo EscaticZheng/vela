@@ -136,12 +136,21 @@ function placeMenu(menu, btn) {
   const availBelow = Math.floor(botEdge - r.bottom - 8);
   menu.classList.remove('is-down');
   menu.style.maxHeight = '';
+  menu.style.left = '';
   const need = menu.scrollHeight;
   if (need > availAbove && availBelow > availAbove) {
     menu.classList.add('is-down');
     menu.style.maxHeight = `${Math.max(140, availBelow)}px`;
   } else {
     menu.style.maxHeight = `${Math.max(140, availAbove)}px`;
+  }
+  const bound = ($('#composer') || $('#main'))?.getBoundingClientRect();
+  if (bound) {
+    const mr = menu.getBoundingClientRect();
+    let dx = 0;
+    if (mr.right > bound.right) dx = bound.right - mr.right;
+    if (mr.left + dx < bound.left) dx = bound.left - mr.left;
+    if (dx) menu.style.left = `${Math.round(dx)}px`;
   }
 }
 

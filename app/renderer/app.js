@@ -1995,12 +1995,13 @@ function fileCards(turn) {
       : canOpen
         ? '<button class="btn btn-pri" data-open>打开</button><button class="btn btn-sec" data-show>在文件夹中显示</button>'
         : '<button class="btn btn-pri" data-show>在文件夹中显示</button>';
+    const undoBtn = single && d.undoable && !turn.undone ? `<button class="btn btn-sec" data-undo>${icon('undo')}撤销这次</button>` : '';
+    const allActs = `${acts}${undoBtn}`;
     const card = document.createElement('div');
     card.className = 'file-card' + (turn.undone ? ' undone' : '');
     card.innerHTML = `<div class="file-ic" aria-hidden="true">${icon('file')}</div>
       <div class="file-body"><div class="file-name" title="${esc(f.path)}">${esc(f.name)}</div><div class="file-meta">${esc(turn.undone ? '已撤销' : f.meta)}</div></div>
-      ${acts}
-      ${single && d.undoable && !turn.undone ? `<button class="btn btn-sec" data-undo>${icon('undo')}撤销这次</button>` : ''}`;
+      ${allActs ? `<div class="file-acts">${allActs}</div>` : ''}`;
     $('[data-open]', card)?.addEventListener('click', () => viewFile(f.path, { preferOpen: !canPreview }));
     $('[data-show]', card)?.addEventListener('click', async () => {
       const ok = await vela?.showInFolder?.(f.path);

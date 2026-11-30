@@ -74,12 +74,21 @@ async function open() {
   const availBelow = Math.floor(window.innerHeight - 12 - r.bottom - 8);
   menu.classList.remove('is-down');
   menu.style.maxHeight = '';
+  menu.style.left = '';
   menu.hidden = false;
   if (menu.scrollHeight > availAbove && availBelow > availAbove) {
     menu.classList.add('is-down');
     menu.style.maxHeight = `${Math.max(140, availBelow)}px`;
   } else {
     menu.style.maxHeight = `${Math.max(140, availAbove)}px`;
+  }
+  const bound = ($('#composer') || $('#main'))?.getBoundingClientRect();
+  if (bound) {
+    const mr = menu.getBoundingClientRect();
+    let dx = 0;
+    if (mr.right > bound.right) dx = bound.right - mr.right;
+    if (mr.left + dx < bound.left) dx = bound.left - mr.left;
+    if (dx) menu.style.left = `${Math.round(dx)}px`;
   }
   $('#modelBtn').setAttribute('aria-expanded', 'true');
   ($('.pm-item[aria-checked="true"]', menu) || $('.pm-item', menu))?.focus({ preventScroll: true });
