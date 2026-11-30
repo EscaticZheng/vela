@@ -57,7 +57,8 @@ function renderSessionMain(session) {
   const archived = (session.archived_at || 0) > 0;
   const pinned = (session.pinned_at || 0) > 0;
   const running = !!session.running;
-  const isChat = session.mode !== 'code';
+  const isChat = session.mode === 'chat';
+  const isTalk = session.mode === 'talk';
   const { icon } = deps;
 
   const item = (act, ic, label, { danger = false, disabled = false, title = '', tail = '' } = {}) =>
@@ -69,6 +70,12 @@ function renderSessionMain(session) {
     parts.push(item('rename', 'edit', '重命名'));
     if (isChat) {
       parts.push(item('open-group', 'folder', '移到分组', { tail: `<span class="ctx-tail">${icon('right')}</span>` }));
+    }
+    if (isTalk) {
+      parts.push('<div class="ctx-sep" role="separator"></div>');
+      parts.push(item('handoff-chat', 'grid', '带入通用模式', { disabled: running, title: running ? '正在回复中，稍后再转' : '把这段聊天带到通用模式继续处理' }));
+      parts.push(item('handoff-code', 'code', '带入代码模式', { disabled: running, title: running ? '正在回复中，稍后再转' : '选一个项目文件夹，把这段讨论带到代码模式' }));
+      parts.push('<div class="ctx-sep" role="separator"></div>');
     }
     parts.push(item('archive', 'archive', '归档', { disabled: running, title: running ? '正在进行中，先停下再归档' : '' }));
   } else {

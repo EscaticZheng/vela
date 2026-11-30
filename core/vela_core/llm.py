@@ -122,6 +122,13 @@ def _is_overflow(e: APIStatusError) -> bool:
     return bool(_OVERFLOW.search(_status_text(e)))
 
 
+def _is_temp_unsupported(e: APIStatusError) -> bool:
+    """推理模型或特定网关拒绝自定义 temperature 时返回 400/422：识别后自动剥离重试，不打断用户。"""
+    if e.status_code not in (400, 422):
+        return False
+    return "temperature" in _status_text(e).lower()
+
+
 @dataclass
 class Usage:
     prompt: int = 0
@@ -214,6 +221,7 @@ class LLM:
     def __init__(self, cfg: ModelConfig, *, cancel: asyncio.Event | None = None):
         self.cfg = cfg
         self._cancel = cancel
+        self._drop_temp = False
         # trust_env=False：内网模型不该走系统代理（办公机的代理设置五花八门）；要代理就在配置里显式写
         # 连接 10 秒：域名解析得到、地址却不通（不在办公网、连着别的 VPN）时，180 秒 × 3 次重试 = 干等 9 分钟才报错
         timeout = httpx.Timeout(180, connect=10)
@@ -233,6 +241,8 @@ class LLM:
         body = {**self.cfg.extra_body, **thinking_body(self.cfg)}
         kw: dict = {"model": self.cfg.model, "messages": _strip_local(messages), "stream": True,
                     "stream_options": {"include_usage": True}}
+        if self.cfg.temperature is not None and not self._drop_temp and body.get("thinking", {}).get("type") != "enabled":
+            kw["temperature"] = self.cfg.temperature
         if tools:
             kw["tools"] = tools
             if tool_choice:
@@ -309,6 +319,11 @@ class LLM:
                     raise ModelUnavailable("连不上模型服务。检查网络，或请给你配置服务的人确认服务是否正常。") from e
             except APIStatusError as e:
                 _log(f"服务端错误({attempt + 1}/3) HTTP {e.status_code}")
+                if "temperature" in kw and _is_temp_unsupported(e):
+                    _log("模型不支持自定义 temperature，已自动去掉该参数重试")
+                    self._drop_temp = True
+                    kw.pop("temperature", None)
+                    continue
                 if e.status_code in (401, 403):
                     raise ModelUnavailable("模型服务拒绝了访问（密钥不对或没有权限）。请在设置里核对，或问给你密钥的人。") from e
                 if _is_overflow(e):

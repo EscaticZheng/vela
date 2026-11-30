@@ -31,6 +31,7 @@ class ModelConfig:
     # 这里只是评测脚本之类直接读配置的默认
     thinking: str = "high"
     thinking_dialect: str = "deepseek"  # deepseek | none
+    temperature: float | None = None  # None = 不传，走端点默认；对话模式未开思考时按语气隐式映射
     proxy: str = ""
     context_window: int = 128_000  # 上下文窗口（token）；每次发请求前估算，超过六成就从旧到新压到四成半（context.py）
     # 同时跑几个子会话（explore）。服务端限流较紧时可调小，避免排队挤占主会话
@@ -231,23 +232,36 @@ class Prefs:
     """
 
     # explore = 代码模式的并行调查（子会话）：auto 模型按任务判断（查的拆、改的尽量不拆）/ always 要查的先拆 / never 不用
-    # think_chat / think_code = 两种模式各自的思考强度（deepseek 方言的 reasoning_effort；off 是关掉思考），每轮开始时读。
+    # think_talk / think_chat / think_code = 三种模式各自的思考强度（deepseek 方言的 reasoning_effort；off 是关掉思考），每轮开始时读。
+    # talk_web = 对话模式是否开启联网搜索（off / on）
+    # talk_tone = 对话模式内置语气（natural / concise / warm / candid / pro）；talk_persona = 自定义角色 id（空串 = 用内置语气）
     _THINK = ("off", "low", "high", "max")
-    _DEFAULTS = {"perm": "ask", "explore": "auto", "think_chat": "off", "think_code": "high"}
+    _TONES = ("natural", "concise", "warm", "candid", "pro")
+    _DEFAULTS = {"perm": "ask", "explore": "auto", "think_talk": "off", "think_chat": "off", "think_code": "high",
+                 "talk_web": "off", "talk_tone": "natural", "talk_persona": ""}
     _CHOICES = {"perm": ("ask", "auto", "bypass"), "explore": ("auto", "always", "never"),
-                "think_chat": _THINK, "think_code": _THINK}
+                "think_talk": _THINK, "think_chat": _THINK, "think_code": _THINK,
+                "talk_web": ("off", "on"), "talk_tone": _TONES}
+    _STR_KEYS = ("talk_persona",)
 
     def __init__(self, data_dir: Path):
         self.path = data_dir / "prefs.json"
         saved = _read_json(self.path)
-        self._cur = {k: saved[k] if saved.get(k) in self._CHOICES[k] else d for k, d in self._DEFAULTS.items()}
+        self._cur = {}
+        for k, d in self._DEFAULTS.items():
+            if k in self._STR_KEYS:
+                self._cur[k] = str(saved.get(k) or "").strip() if isinstance(saved.get(k), str) else d
+            else:
+                self._cur[k] = saved[k] if saved.get(k) in self._CHOICES[k] else d
 
     def get(self) -> dict:
         return dict(self._cur)
 
     def save(self, patch: dict) -> dict:
         for k, v in patch.items():
-            if k in self._DEFAULTS and v in self._CHOICES[k]:
+            if k in self._STR_KEYS and isinstance(v, str):
+                self._cur[k] = v.strip()[:64]
+            elif k in self._CHOICES and v in self._CHOICES[k]:
                 self._cur[k] = v
         write_json(self.path, self._cur)
         return self.get()

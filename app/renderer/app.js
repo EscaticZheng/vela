@@ -7,6 +7,8 @@ import DOMPurify from './vendor/purify.es.mjs';
 import { initMemoryPage, openMemory, closeMemory, isMemoryOpen, currentMemoryPage } from './memory-page.js';
 import { initSettingsPage, openSettingsPage, closeSettingsPage, isSettingsOpen } from './settings-page.js';
 import { initExplorePicker } from './explore-picker.js';
+import { initModelPicker, refreshModelPicker } from './model-picker.js';
+import { initPersonaPicker } from './persona-picker.js';
 import { initThinkPicker } from './think-picker.js';
 import { initPermPicker, renderPerm } from './perm-picker.js';
 import { initMsgNav } from './msg-nav.js';
@@ -48,6 +50,9 @@ const IC = {
   unarchive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M12 16v-5M9.5 13.5L12 11l2.5 2.5"/>',
   more: '<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
   checkSq: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12l2.5 2.5L16 9.5"/>',
+  code: '<path d="M8.5 8l-4 4 4 4M15.5 8l4 4-4 4M13.5 6l-3 12"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
+  chat: '<path d="M20 11.5c0 4-3.6 7-8 7-1.2 0-2.3-.2-3.3-.7L4.5 19l1.2-3.4A6.7 6.7 0 0 1 4 11.5c0-4 3.6-7 8-7s8 3 8 7z"/>',
 };
 const icon = (name, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[name]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -228,6 +233,12 @@ const STARTERS = [
   { ic: 'globe', t: '上网查资料', p: '帮我查一下 ' },
   { ic: 'clock', t: '设例行任务', p: '帮我设一个例行任务：每个工作日 ' },
 ];
+const TALK_STARTERS = [
+  { t: '聊聊一个新想法', p: '我最近有个想法，想找你一起聊聊看靠不靠谱：' },
+  { t: '用大白话讲讲', p: '用通俗易懂的例子给我讲讲 ' },
+  { t: '帮我拿个主意', p: '我现在在纠结一件事，帮我客观分析一下利弊：' },
+  { t: '把这段话改顺口', p: '帮我把下面这段话润色得更自然顺口一些：\n' },
+];
 
 // ---------- 与核心通信 ----------
 let core = await vela.coreInfo();
@@ -275,8 +286,15 @@ async function* sse(path, signal) {
 
 // ---------- 状态 ----------
 const MODE_KEY = 'vela-mode';
+const VALID_MODES = new Set(['talk', 'chat', 'code']);
 const state = {
-  mode: (() => { try { return localStorage.getItem(MODE_KEY) === 'code' ? 'code' : 'chat'; } catch { return 'chat'; } })(),
+  mode: (() => {
+    try {
+      const m = localStorage.getItem(MODE_KEY);
+      return VALID_MODES.has(m) ? m : 'chat';
+    } catch { return 'chat'; }
+  })(),
+  talkWeb: false, // 对话模式：是否开启联网搜索（prefs.talk_web）
   draftFolder: '', // 代码模式：选了文件夹、还没发第一句
   draftRepoList: [], // 代码模式：选的文件夹里有多个仓库时的清单（[{name, path}]），一个仓库或没有时为空
   draftRepos: [], // 还没有对话时勾的「这次要改」的仓库名
@@ -358,7 +376,7 @@ async function refreshSessions() {
       api('GET', `/api/sessions?mode=${state.mode}&archived=${arch}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
       api('GET', `/api/sessions/counts?mode=${state.mode}`),
       state.mode === 'code' ? api('GET', '/api/folders') : Promise.resolve(state.folders),
-      state.mode === 'chat' ? api('GET', '/api/session-groups') : Promise.resolve(state.groups),
+      state.mode === 'chat' ? api('GET', '/api/session-groups') : Promise.resolve([]),
     ]);
     state.sessions = sessions;
     state.archivedCount = counts.archived || 0;
@@ -469,6 +487,8 @@ $('#loginNo').addEventListener('click', () => { vela.login.asked(); $('#loginDlg
 $('#loginDlg').addEventListener('cancel', () => vela.login.asked()); // 按 Esc 也算问过了，不追着问
 
 const isCode = () => state.mode === 'code';
+const isTalk = () => state.mode === 'talk';
+const isChat = () => state.mode === 'chat';
 const folderOf = (s) => (s?.scope?.folders || [])[0] || '';
 
 function threadItem(s, { showArchTag = false, inGroup = false, groupTag = '' } = {}) {
@@ -596,7 +616,7 @@ function renderBatchFoot() {
       <button type="button" class="bf-btn" data-batch-act="unarchive" ${n ? '' : 'disabled'}>${icon('unarchive')}<span>取消归档</span></button>
       <button type="button" class="bf-btn bf-del" data-batch-act="delete" ${n ? '' : 'disabled'}>${icon('trash')}<span>删除</span></button>
     </div>`;
-  } else if (isCode()) {
+  } else if (!isChat()) {
     foot.innerHTML = `<div class="bf-acts bf-2">
       <button type="button" class="bf-btn" data-batch-act="${allPinned ? 'unpin' : 'pin'}" ${n ? '' : 'disabled'}>${icon('pin')}<span>${allPinned ? '取消置顶' : '置顶'}</span></button>
       <button type="button" class="bf-btn" data-batch-act="archive" ${n ? '' : 'disabled'}>${icon('archive')}<span>归档</span></button>
@@ -615,7 +635,7 @@ function renderBatchFoot() {
 function renderDraftGroup() {
   const el = $('#draftGroupBanner');
   if (!el) return;
-  const g = !isCode() && !state.current && state.draftGroupId
+  const g = isChat() && !state.current && state.draftGroupId
     ? state.groups.find((x) => x.id === state.draftGroupId)
     : null;
   el.hidden = !g;
@@ -629,6 +649,18 @@ function renderArchiveBar() {
   bar.hidden = !show;
 }
 
+function renderHandoffBar() {
+  const bar = $('#handoffBar');
+  if (!bar) return;
+  const h = state.current?.meta?.handoff;
+  const show = !!(h && h.context);
+  bar.hidden = !show;
+  if (!show) return;
+  const turnsNote = h.turns ? `（${h.turns} 轮）` : '';
+  $('#handoffText').textContent = `已带入对话「${h.from_title || '之前的对话'}」的讨论上下文${turnsNote}`;
+  $('#handoffBack').hidden = !h.from_id;
+}
+
 function renderSidebar() {
   closeSessionMenu();
   renderSidebarChrome();
@@ -638,7 +670,7 @@ function renderSidebar() {
   if (!state.sessions.length && (state.archivedView || !state.groups.length || state.search.trim())) {
     const empty = state.archivedView
       ? (state.search ? '没有找到相关的已归档对话' : '还没有已归档的对话')
-      : (state.search ? '没有找到相关的对话' : '还没有对话。说一件要做的事就开始了。');
+      : (state.search ? '没有找到相关的对话' : isTalk() ? '还没有聊天记录，随便聊点什么吧。' : '还没有对话。说一件要做的事就开始了。');
     list.innerHTML = `<div class="empty-list">${empty}</div>`;
     return;
   }
@@ -932,6 +964,8 @@ function handleSessionMenuAction(act, id, rowEl) {
   if (act === 'archive') return setArchived(id, true);
   if (act === 'unarchive') return setArchived(id, false);
   if (act === 'batch') return enterBatch(id);
+  if (act === 'handoff-chat') return handoffSession(id, 'chat');
+  if (act === 'handoff-code') return handoffSession(id, 'code');
   const item = rowEl || $(`#threadList .thread-item[data-id="${id}"]`);
   if (act === 'rename' && item) return startRename(item);
   if (act === 'delete' && item) return askDelete(item);
@@ -1173,6 +1207,15 @@ $('#searchInput').addEventListener('input', (e) => {
   searchTimer = setTimeout(refreshSessions, 200);
 });
 
+function activeStarters() {
+  return isTalk() ? TALK_STARTERS : STARTERS;
+}
+
+function renderStarters() {
+  const list = activeStarters();
+  $('#starterCards').innerHTML = list.map((s, i) => `<button class="card" data-i="${i}">${s.ic ? icon(s.ic) : ''}<span>${esc(s.t)}</span></button>`).join('');
+}
+
 // ---------- 视图切换 ----------
 function showWelcome(on) {
   document.body.classList.toggle('welcome', on);
@@ -1188,8 +1231,10 @@ function showWelcome(on) {
   composer.hidden = noFolder;
   $('#codeWelcome').hidden = !noFolder;
   $('#starterCards').hidden = isCode();
-  $('#welcomeTitle').textContent = !isCode() ? '今天要做什么？'
-    : noFolder ? '在哪个文件夹里干活？' : `在「${baseName(currentFolder())}」里要做什么？`;
+  if (!isCode()) renderStarters();
+  $('#welcomeTitle').textContent = isTalk() ? '聊点什么？'
+    : !isCode() ? '今天要做什么？'
+      : noFolder ? '在哪个文件夹里干活？' : `在「${baseName(currentFolder())}」里要做什么？`;
   if (noFolder) renderRecentFolders();
   autosize(); // 挪完位置、显示出来以后再量，藏着的时候量出来是 0
 }
@@ -1282,11 +1327,22 @@ function newChat() {
 // ---------- 代码模式的外框：顶上的路径条、改文件前问不问、右侧面板 ----------
 function renderCodeChrome() {
   const code = isCode();
+  const talk = isTalk();
   document.body.classList.toggle('code', code);
+  document.body.classList.toggle('talk', talk);
   for (const b of document.querySelectorAll('#modeSeg [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode));
   $('#newChat').hidden = code;
   $('#openFolder').hidden = !code;
-  $('#searchInput').placeholder = code ? '搜索代码对话' : '搜索对话';
+  $('#searchInput').placeholder = code ? '搜索代码对话' : talk ? '搜索聊天记录' : '搜索对话';
+  if ($('#addFilesLabel')) $('#addFilesLabel').textContent = talk ? '附件' : '添加文件';
+  $('#addFiles').title = talk ? '添加附件（仅作为聊天参考，不会改动原文件）' : '添加文件';
+  const dropTxt = $('#dropMask div');
+  if (dropTxt) dropTxt.textContent = talk ? '松开鼠标，作为只读参考文件加入对话' : '松开鼠标，把这些文件交给它处理';
+  if (!state.live && $('#input')) {
+    $('#input').placeholder = code ? '说说要改什么，或想了解项目的哪一块'
+      : talk ? '有什么想聊的？'
+        : '说说要做的事，或把文件、文件夹拖进来';
+  }
   const folder = currentFolder();
   $('#codeBar').hidden = !code || !folder;
   $('#cbPath').textContent = folder ? '\u200e' + folder : ''; // 从左边截（CSS 里 rtl），开头的 LRM 让斜杠不被挪到另一头
@@ -1306,6 +1362,7 @@ function renderCodeChrome() {
   $('#panelToggle').setAttribute('aria-pressed', String(state.panelOpen));
   $('#changes').hidden = !hasSession || !state.panelOpen;
   renderPerm();
+  renderHandoffBar();
   if (hasSession) refreshPanel(); else clearPanel();
 }
 
@@ -1376,8 +1433,9 @@ async function openSession(id) {
   stopTailing();
   let s;
   try { s = await api('GET', `/api/sessions/${id}`); } catch (e) { return toast(e.message); }
-  if ((s.mode === 'code') !== isCode()) { // 从搜索结果之类的地方点进另一种模式的对话
-    state.mode = s.mode === 'code' ? 'code' : 'chat';
+  const targetMode = VALID_MODES.has(s.mode) ? s.mode : 'chat';
+  if (targetMode !== state.mode) { // 从搜索结果、原对话跳转等点进另一种模式的对话
+    state.mode = targetMode;
     try { localStorage.setItem(MODE_KEY, state.mode); } catch { /* 同上 */ }
     refreshSessions();
   }
@@ -1386,9 +1444,19 @@ async function openSession(id) {
   state.draftGroupId = '';
   const thread = $('#thread');
   thread.innerHTML = '';
-  for (const t of s.turns) {
-    if (s.running && t.id === s.running.turn_id) continue;
-    thread.append(...renderStaticTurn(t));
+  if (!s.turns.length && s.meta?.handoff?.context) {
+    const h = s.meta.handoff;
+    const hint = document.createElement('div');
+    hint.className = 'handoff-empty';
+    hint.innerHTML = `${icon('spark')}<div><b>已带入对话「${esc(h.from_title || '之前的对话')}」的讨论内容</b><p class="muted">${s.mode === 'code'
+      ? '直接告诉我按这个方案改哪块代码，或者先让我检查一下相关文件。'
+      : '直接告诉我要做成什么文件、怎么整理，或者交给它继续办。'}</p></div>`;
+    thread.append(hint);
+  } else {
+    for (const t of s.turns) {
+      if (s.running && t.id === s.running.turn_id) continue;
+      thread.append(...renderStaticTurn(t));
+    }
   }
   showWelcome(false);
   renderChips();
@@ -1424,6 +1492,23 @@ $('#thread').addEventListener('click', async (e) => {
   if (e.target.closest('[data-settings]')) return openSettings('model');
   if (e.target.closest('[data-continue]')) return send('继续');
 });
+
+async function handoffSession(sid, targetMode) {
+  if (state.live) return toast('正在回复，等这一轮说完再转');
+  if (!sid) return;
+  let folder = '';
+  if (targetMode === 'code') {
+    const picked = await vela.pickFolder();
+    folder = picked?.[0] || '';
+    if (!folder) return;
+  }
+  try {
+    const s = await api('POST', `/api/sessions/${sid}/handoff`, { target_mode: targetMode, folder });
+    await openSession(s.id);
+    toast(targetMode === 'code' ? '已带入对话内容，切到代码模式' : '已带入对话内容，切到通用模式');
+    $('#input').focus({ preventScroll: true });
+  } catch (e) { toast(e.message); }
+}
 
 async function copyCode(btn) {
   const pre = btn.closest('.code-block')?.querySelector('pre');
@@ -1658,6 +1743,17 @@ function userBubble(text, attach, turnId, images) {
   return el;
 }
 
+function fmtTokens(u) {
+  if (!u) return null;
+  const p = Number(u.prompt || 0);
+  const c = Number(u.completion || 0);
+  const total = p + c;
+  if (!total) return null;
+  const short = total >= 1000 ? `${(total / 1000).toFixed(total >= 10000 ? 0 : 1)}k` : String(total);
+  const cached = u.cached != null ? `（缓存命中 ${Number(u.cached).toLocaleString()}）` : '';
+  return { label: `${short} tokens`, title: `输入 ${p.toLocaleString()}${cached} · 输出 ${c.toLocaleString()}` };
+}
+
 // 每轮回复下面的一排：复制（纯文字 + 表格格式，粘进 Excel 是一格一格的）、最后一轮可以「重新做」
 function turnActions(t, last) {
   const el = document.createElement('div');
@@ -1666,12 +1762,15 @@ function turnActions(t, last) {
   const n = (d.files || []).length && !t.undone ? d.files.length : 0;
   const failed = t.status === 'error';
   const halfway = t.status === 'interrupted' || t.status === 'cancelled';
+  const talk = isTalk();
+  const tok = fmtTokens(d.usage);
   el.innerHTML = (d.text || d.question || d.plan?.length ? `<button class="act" data-copy="${t.id}" title="复制这段回复">${icon('copy')}<span>复制</span></button>` : '')
-    + (last ? `<button class="act" data-redo="${t.id}" title="${n ? `先把这次改的 ${n} 个文件退回去，再按原话重新做一遍` : '按原话重新做一遍'}">${icon('redo')}<span>${failed ? '再试一次' : '重新做'}</span></button>` : '')
+    + (last ? `<button class="act" data-redo="${t.id}" title="${n ? `先把这次改的 ${n} 个文件退回去，再按原话重新做一遍` : talk ? '按原话重新生成一遍' : '按原话重新做一遍'}">${icon('redo')}<span>${failed ? '再试一次' : talk ? '重新生成' : '重新做'}</span></button>` : '')
     // 做到一半停了：接着做，不推倒重来（「重新做」会先把已经改好的退回去）
     + (last && halfway ? `<button class="act" data-continue>${icon('right')}<span>接着做</span></button>` : '')
     // 连不上模型 / 密钥不对：问题在设置里，按钮就放在出错的地方
-    + (last && failed && /连不上模型|拒绝了访问|设置/.test(d.error || '') ? `<button class="act" data-settings>${icon('edit')}<span>打开设置</span></button>` : '');
+    + (last && failed && /连不上模型|拒绝了访问|设置/.test(d.error || '') ? `<button class="act" data-settings>${icon('edit')}<span>打开设置</span></button>` : '')
+    + (tok ? `<span class="turn-usage mono" title="${esc(tok.title)}">${esc(tok.label)}</span>` : '');
   return el;
 }
 
@@ -2423,7 +2522,7 @@ async function ensureSession() {
     renderCodeChrome();
     return state.current;
   }
-  const s = await api('POST', '/api/sessions', { mode: 'chat', ...(state.draftGroupId ? { group_id: state.draftGroupId } : {}) });
+  const s = await api('POST', '/api/sessions', { mode: state.mode, ...(isChat() && state.draftGroupId ? { group_id: state.draftGroupId } : {}) });
   state.current = { ...s, turns: [] };
   state.draftGroupId = '';
   renderDraftGroup();
@@ -2490,6 +2589,7 @@ function paintSlashMenu() {
 function updateSlashMenu() {
   const menu = $('#slashMenu');
   if (!menu) return;
+  if (isTalk()) return hideSlashMenu();
   const val = $('#input').value;
   const m = !slashHidden && state.skills.length && /^\/([^\s]*)$/.exec(val);
   if (!m) return hideSlashMenu();
@@ -2534,9 +2634,9 @@ async function send(textArg, imagesArg) {
   try { s = await ensureSession(); } catch (e) { return toast(e.message); }
   let r;
   try {
-    r = await api('POST', `/api/sessions/${s.id}/turns`, { text, images });
+    r = await api('POST', `/api/sessions/${s.id}/turns`, { text, images, ...(isTalk() ? { web_search: state.talkWeb } : {}) });
   } catch (e) {
-    if (e.status === 412) return openSettings('model', '先选一个能用的模型，才能开始干活。选好后再点发送。');
+    if (e.status === 412) return openSettings('model', '先选一个能用的模型，才能开始对话。选好后再点发送。');
     return toast(e.message);
   }
   if (fromComposer) {
@@ -2550,6 +2650,7 @@ async function send(textArg, imagesArg) {
   }
   autosize();
   showWelcome(false);
+  $('#thread .handoff-empty')?.remove();
   const label = isCode() ? '' : attachLabel(state.current.scope);
   $('#thread').append(userBubble(text || '（见图片）', label, r.turn_id, images));
   scrollToEnd(true);
@@ -2712,9 +2813,10 @@ function renderChips() {
   const sc = currentScope();
   const items = [...(sc.folders || []).map((p) => ['folder', p]), ...(sc.files || []).map((p) => ['file', p])];
   // 有对话之后这些是「这个对话一直能用的」，不是「下一句要附带的」：标出来，不然看着像附件没发出去
-  const lead = state.current && items.length ? '<span class="chips-lead">这个对话能用：</span>' : '';
+  const leadText = isTalk() ? '参考文件（只读）：' : '这个对话能用：';
+  const lead = (state.current || isTalk()) && items.length ? `<span class="chips-lead">${leadText}</span>` : '';
   $('#chips').innerHTML = lead + items.map(([k, p]) => `<span class="chip" title="${esc(p)}">${icon(k)}<span class="n">${esc(baseName(p))}</span>
-    <button aria-label="这个对话里不再给它用" title="这个对话里不再给它用" data-rm="${esc(p)}">${icon('x')}</button></span>`).join('');
+    <button aria-label="${isTalk() ? '移出参考文件' : '这个对话里不再给它用'}" title="${isTalk() ? '移出参考文件' : '这个对话里不再给它用'}" data-rm="${esc(p)}">${icon('x')}</button></span>`).join('');
 }
 
 $('#chips').addEventListener('click', async (e) => {
@@ -2741,7 +2843,8 @@ async function addPaths(paths) {
     const s = state.current || (await ensureSession());
     const r = await api('POST', `/api/sessions/${s.id}/scope`, { add: paths });
     s.scope = r.scope;
-    if (r.missing?.length) toast(`有 ${r.missing.length} 个找不到了：${baseName(r.missing[0])}`);
+    if (r.skipped_dirs?.length) toast('对话模式只支持参考文件，已跳过文件夹（处理文件夹请切到「通用」模式）');
+    else if (r.missing?.length) toast(`有 ${r.missing.length} 个找不到了：${baseName(r.missing[0])}`);
     renderChips();
     refreshSessions();
   } catch (e) { toast(e.message); }
@@ -2810,6 +2913,7 @@ async function loadConfig() {
     $('#thinkWrap').hidden = c.thinking_dialect === 'none';
     $('#modelLabel').title = !c.configured ? '点右边的设置添加一个模型服务'
       : c.builtin ? `预置模型：${c.model}` : `${c.name || '模型服务'}：${c.model}\n${c.base_url || ''}`;
+    refreshModelPicker();
     return c;
   } catch { return null; }
 }
@@ -3112,8 +3216,34 @@ $('#openRoutines').addEventListener('click', () => openMemory('routines'));
 $('#openMemory').addEventListener('click', () => openMemory('memory'));
 initPermPicker({ api, toast, esc, session: () => state.current });
 initExplorePicker({ api, toast, esc });
+initModelPicker({ api, toast, esc, onModelChange: loadConfig, openSettings });
+initPersonaPicker({ api, toast, esc, icon, confirmInline });
 initThinkPicker({ api, toast, esc });
 initMsgNav({ esc });
+
+// 对话模式：联网搜索开关（prefs.talk_web），与深度思考并排，复刻网页版双开关手感
+function renderWebToggle() {
+  const b = $('#webToggle');
+  if (!b) return;
+  b.setAttribute('aria-pressed', String(state.talkWeb));
+  b.classList.toggle('is-on', state.talkWeb);
+  b.title = state.talkWeb ? '联网搜索已开启（回答附可点来源编号）；点一下关闭' : '联网搜索已关闭（零工具、最省 Token）；点一下开启';
+}
+api('GET', '/api/prefs').then((p) => { state.talkWeb = p?.talk_web === 'on'; renderWebToggle(); }).catch(() => {});
+$('#webToggle').addEventListener('click', async () => {
+  const next = !state.talkWeb;
+  try {
+    await api('PUT', '/api/prefs', { talk_web: next ? 'on' : 'off' });
+    state.talkWeb = next;
+    renderWebToggle();
+    toast(next ? '已开启联网搜索，下一句话起生效' : '已关闭联网搜索（零工具直连）');
+    $('#input').focus({ preventScroll: true });
+  } catch (err) { toast(err.message); }
+});
+$('#handoffBack').addEventListener('click', () => {
+  const fromId = state.current?.meta?.handoff?.from_id;
+  if (fromId) openSession(fromId);
+});
 initSessionMenu({
   icon, esc,
   getGroups: () => state.groups,
@@ -3185,11 +3315,12 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-$('#starterCards').innerHTML = STARTERS.map((s, i) => `<button class="card" data-i="${i}">${icon(s.ic)}<span>${esc(s.t)}</span></button>`).join('');
+renderStarters();
 $('#starterCards').addEventListener('click', (e) => {
   const c = e.target.closest('.card');
   if (!c) return;
-  const s = STARTERS[c.dataset.i];
+  const s = activeStarters()[c.dataset.i];
+  if (!s) return;
   const t = $('#input');
   t.value = s.p;
   autosize();

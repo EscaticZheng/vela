@@ -7,19 +7,36 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 
-const MODES = [
-  { id: 'off', name: '关', desc: '不想直接做，最快；查资料、整理、填表够用' },
-  { id: 'low', name: '低', desc: '稍微想一下再做' },
-  { id: 'high', name: '高', desc: '想清楚再做，写代码这类的活返工少' },
-  { id: 'max', name: '最高', desc: '想得最多，也最慢，留给难题' },
-];
+const MODES_BY_MODE = {
+  talk: [
+    { id: 'off', name: '关', desc: '直接回答，最快；日常闲聊、问常识、翻译润色够用' },
+    { id: 'low', name: '低', desc: '简单理清思路再答，兼顾速度与条理' },
+    { id: 'high', name: '高', desc: '充分推理后再答，适合分析问题、梳理方案与推导' },
+    { id: 'max', name: '最高', desc: '反复推敲后再答，最慢，留给复杂难题' },
+  ],
+  chat: [
+    { id: 'off', name: '关', desc: '不想直接做，最快；查资料、整理、填表够用' },
+    { id: 'low', name: '低', desc: '稍微想一下再做' },
+    { id: 'high', name: '高', desc: '想清楚再做，复杂汇总和多步任务返工少' },
+    { id: 'max', name: '最高', desc: '想得最多，也最慢，留给难题' },
+  ],
+  code: [
+    { id: 'off', name: '关', desc: '不想直接改，最快；小改动和简单问答够用' },
+    { id: 'low', name: '低', desc: '稍微想一下再改' },
+    { id: 'high', name: '高', desc: '想清楚再动手，改代码、修 bug 返工少' },
+    { id: 'max', name: '最高', desc: '想得最多，也最慢，留给棘手的架构或疑难 bug' },
+  ],
+};
+const HEAD_BY_MODE = { talk: '回复前想多少 · 对话模式', chat: '动手前想多少 · 通用模式', code: '动手前想多少 · 代码模式' };
 const LABEL = { off: '思考 · 关', low: '思考 · 低', high: '思考 · 高', max: '思考 · 最高' };
 
-const DEFAULT = { chat: 'off', code: 'high' };
+const DEFAULT = { talk: 'off', chat: 'off', code: 'high' };
+const MODE_NAME = { talk: '对话', chat: '通用', code: '代码' };
 
 let m = null; // { api, toast, esc }
 const cur = { ...DEFAULT };
-const mode = () => (document.body.classList.contains('code') ? 'code' : 'chat');
+const mode = () => (document.body.classList.contains('code') ? 'code' : document.body.classList.contains('talk') ? 'talk' : 'chat');
+const modesFor = (md) => MODES_BY_MODE[md] || MODES_BY_MODE.chat;
 
 export function initThinkPicker(deps) {
   m = deps;
@@ -28,7 +45,7 @@ export function initThinkPicker(deps) {
   document.addEventListener('click', (e) => { if (!e.target.closest('#thinkWrap')) close(); });
   document.addEventListener('keydown', onKey, true);
   m.api('GET', '/api/prefs').then((p) => {
-    for (const k of ['chat', 'code']) if (LABEL[p[`think_${k}`]]) cur[k] = p[`think_${k}`];
+    for (const k of ['talk', 'chat', 'code']) if (LABEL[p[`think_${k}`]]) cur[k] = p[`think_${k}`];
     render();
   }).catch(() => {});
   // 切到另一个模式：按钮换成那个模式的档位
@@ -36,9 +53,11 @@ export function initThinkPicker(deps) {
 }
 
 function render() {
-  const v = cur[mode()];
+  const md = mode();
+  const v = cur[md];
+  const list = modesFor(md);
   if ($('#thinkLabel').textContent !== LABEL[v]) $('#thinkLabel').textContent = LABEL[v];
-  $('#thinkBtn').title = `思考：${MODES.find((x) => x.id === v).desc}`;
+  $('#thinkBtn').title = `思考：${list.find((x) => x.id === v).desc}`;
   if (!$('#thinkMenu').hidden) paint();
 }
 
@@ -46,12 +65,13 @@ function paint() {
   const check = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
   const md = mode();
   const v = cur[md];
-  const name = md === 'code' ? '代码' : '对话';
-  const rows = MODES.map((x, i) => `<button type="button" class="pm-item" role="menuitemradio" aria-checked="${v === x.id}" data-think="${x.id}">
+  const name = MODE_NAME[md] || '通用';
+  const list = modesFor(md);
+  const rows = list.map((x, i) => `<button type="button" class="pm-item" role="menuitemradio" aria-checked="${v === x.id}" data-think="${x.id}">
       <span class="pm-text"><span class="pm-name">${x.name}${DEFAULT[md] === x.id ? `<span class="pm-def">${name}模式默认</span>` : ''}</span><span class="pm-desc">${m.esc(x.desc)}</span></span>
       <span class="pm-check">${v === x.id ? check : ''}</span><span class="pm-key">${i + 1}</span></button>`).join('');
-  $('#thinkMenu').innerHTML = `<div class="pm-h">动手前想多少 · ${name}模式</div>${rows}<div class="pm-sep"></div>
-    <p class="pm-note">两个模式各记各的，下一句话起生效。</p>`;
+  $('#thinkMenu').innerHTML = `<div class="pm-h">${HEAD_BY_MODE[md] || `动手前想多少 · ${name}模式`}</div>${rows}<div class="pm-sep"></div>
+    <p class="pm-note">三种模式各记各的，下一句话起生效。</p>`;
 }
 
 function toggle() {
@@ -60,11 +80,22 @@ function toggle() {
 
 function open() {
   paint();
-  // 菜单往上弹：欢迎页上输入框靠上，按按钮上方实际剩下的地方限高，放不下就在菜单里滚，不让顶上被窗口裁掉
-  $('#thinkMenu').style.maxHeight = `${Math.max(160, $('#thinkBtn').getBoundingClientRect().top - 16)}px`;
-  $('#thinkMenu').hidden = false;
+  const menu = $('#thinkMenu');
+  const r = $('#thinkBtn').getBoundingClientRect();
+  const topEdge = ($('#titlebar')?.getBoundingClientRect().bottom || 44) + 10;
+  const availAbove = Math.floor(r.top - topEdge - 8);
+  const availBelow = Math.floor(window.innerHeight - 12 - r.bottom - 8);
+  menu.classList.remove('is-down');
+  menu.style.maxHeight = '';
+  menu.hidden = false;
+  if (menu.scrollHeight > availAbove && availBelow > availAbove) {
+    menu.classList.add('is-down');
+    menu.style.maxHeight = `${Math.max(140, availBelow)}px`;
+  } else {
+    menu.style.maxHeight = `${Math.max(140, availAbove)}px`;
+  }
   $('#thinkBtn').setAttribute('aria-expanded', 'true');
-  $('.pm-item[aria-checked="true"]', $('#thinkMenu'))?.focus();
+  $('.pm-item[aria-checked="true"]', menu)?.focus({ preventScroll: true });
 }
 
 function close() {
@@ -76,11 +107,12 @@ function close() {
 function onKey(e) {
   if ($('#thinkMenu').hidden) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); $('#thinkBtn').focus(); return; }
+  const list = modesFor(mode());
   const n = Number(e.key);
-  if (n >= 1 && n <= MODES.length && !e.metaKey && !e.ctrlKey && !e.altKey) {
+  if (n >= 1 && n <= list.length && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     e.stopPropagation();
-    choose(MODES[n - 1].id);
+    choose(list[n - 1].id);
   }
 }
 

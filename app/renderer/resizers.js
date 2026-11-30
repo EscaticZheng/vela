@@ -45,10 +45,10 @@ function maxFor(k) {
 }
 
 function apply(k) {
-  const shell = $('#shell');
+  const target = k === 'side' ? document.documentElement : $('#shell');
   const v = saved[k];
-  if (!v) { shell.style.removeProperty(SIDES[k].varName); return; }
-  shell.style.setProperty(SIDES[k].varName, `${Math.round(Math.max(SIDES[k].min, Math.min(v, maxFor(k))))}px`);
+  if (!v) { target.style.removeProperty(SIDES[k].varName); return; }
+  target.style.setProperty(SIDES[k].varName, `${Math.round(Math.max(SIDES[k].min, Math.min(v, maxFor(k))))}px`);
 }
 
 function current(k) {

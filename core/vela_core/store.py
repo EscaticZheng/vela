@@ -39,6 +39,13 @@ CREATE TABLE IF NOT EXISTS session_groups (  -- 通用模式的单层会话分�
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS talk_personas (  -- 对话模式的自定义角色预设
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS turns (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,
@@ -233,6 +240,33 @@ class Store:
             return False
         self._q("UPDATE sessions SET group_id='' WHERE group_id=?", (gid,))
         self._q("DELETE FROM session_groups WHERE id=?", (gid,))
+        return True
+
+    # ---- 对话模式的自定义角色预设 ----
+    def persona_list(self) -> list[dict]:
+        return [dict(r) for r in self._q("SELECT id, name, prompt, created_at, updated_at FROM talk_personas ORDER BY updated_at DESC")]
+
+    def persona_get(self, pid: str) -> dict | None:
+        rows = self._q("SELECT id, name, prompt, created_at, updated_at FROM talk_personas WHERE id=?", (pid,))
+        return dict(rows[0]) if rows else None
+
+    def persona_create(self, name: str, prompt: str) -> dict:
+        pid, now = new_id(), time.time()
+        self._q("INSERT INTO talk_personas(id, name, prompt, created_at, updated_at) VALUES (?,?,?,?,?)",
+                (pid, name.strip(), prompt.strip(), now, now))
+        return self.persona_get(pid)
+
+    def persona_update(self, pid: str, name: str, prompt: str) -> dict | None:
+        if not self.persona_get(pid):
+            return None
+        self._q("UPDATE talk_personas SET name=?, prompt=?, updated_at=? WHERE id=?",
+                (name.strip(), prompt.strip(), time.time(), pid))
+        return self.persona_get(pid)
+
+    def persona_delete(self, pid: str) -> bool:
+        if not self.persona_get(pid):
+            return False
+        self._q("DELETE FROM talk_personas WHERE id=?", (pid,))
         return True
 
     @staticmethod

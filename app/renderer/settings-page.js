@@ -12,6 +12,18 @@ let editing = null; // 正在改的那个的 id；'new' = 新加
 let tab = 'model';
 const msgs = {}; // 每张卡片「试一下」的结果：{ [id]: { ok, text } }
 
+// 常用厂商快捷预设（按 2026 年现行公开 API 模型 ID 维护）：降低从网页版迁入本地配置 API 的门槛
+const PRESETS = [
+  { id: 'deepseek', label: 'DeepSeek', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-flash', models: ['deepseek-flash', 'deepseek-v4-pro'], needKey: true },
+  { id: 'openai', label: 'OpenAI', base_url: 'https://api.openai.com/v1', model: 'gpt-6.2-sol', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'], needKey: true },
+  { id: 'kimi', label: 'Kimi', base_url: 'https://api.moonshot.cn/v1', model: 'kimi-k3.1-pro', models: ['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3'], needKey: true },
+  { id: 'qwen', label: '通义千问', base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.5-plus', models: ['qwen3.5-plus', 'qwen3.5-flash', 'qwen3.8-max', 'qwen4-max'], needKey: true },
+  { id: 'glm', label: '智谱 GLM', base_url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-5.4', models: ['glm-5.4', 'glm-5.3', 'glm-5'], needKey: true },
+  { id: 'siliconflow', label: '硅基流动', base_url: 'https://api.siliconflow.cn/v1', model: 'deepseek-ai/DeepSeek-V4-Flash', models: ['deepseek-ai/DeepSeek-V4-Flash', 'deepseek-ai/DeepSeek-V4-Pro', 'Qwen/Qwen3.8-Max', 'zai-org/GLM-5.3'], needKey: true },
+  { id: 'openrouter', label: 'OpenRouter', base_url: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-v4.1-flash', models: ['deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-v4-pro', 'openai/gpt-6.2-sol', 'anthropic/claude-sonnet-5.5'], needKey: true },
+  { id: 'ollama', label: '本地 Ollama', base_url: 'http://127.0.0.1:11434/v1', model: 'qwen3.8', models: ['qwen3.8', 'qwen3.8:27b', 'qwen3.6', 'qwen3.6:35b'], needKey: false },
+];
+
 export function initSettingsPage(deps) {
   m = deps;
   $('#setPageClose').addEventListener('click', closeSettingsPage);
@@ -28,8 +40,8 @@ export function initSettingsPage(deps) {
   });
   $('#modelCards').addEventListener('click', onClick);
   $('#modelCards').addEventListener('submit', onSubmit);
-  $('#setPage').addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.target.closest('input, textarea')) return;
+  document.addEventListener('keydown', (e) => {
+    if (!isSettingsOpen() || e.key !== 'Escape' || e.target.closest('input, textarea') || document.querySelector('dialog[open]')) return;
     e.preventDefault();
     if (editing) { editing = null; renderModels(); return; }
     closeSettingsPage();
@@ -61,7 +73,6 @@ export async function openSettingsPage(to, why = '') {
   editing = null;
   setTab(to || 'model');
   await loadModels();
-  $(`#setTabs [data-set-tab="${tab}"]`)?.focus({ preventScroll: true });
 }
 
 export function closeSettingsPage() {
@@ -106,12 +117,17 @@ function card(it) {
 function form(it) {
   const { esc } = m;
   const id = it ? it.id : 'new';
+  const presetsHtml = !it ? `<div class="md-presets" aria-label="常用厂商快捷填充">
+    <span class="md-presets-lbl">快速填充</span>
+    ${PRESETS.map((p) => `<button type="button" class="btn btn-sec btn-sm md-preset" data-preset="${esc(p.id)}">${esc(p.label)}</button>`).join('')}
+  </div>` : '';
   return `<form class="md-card md-form" data-form="${esc(id)}" autocomplete="off">
     <b class="md-form-t">${it ? `修改「${esc(it.name || it.model)}」` : '添加模型服务'}</b>
-    <p class="muted md-lead">支持任意 OpenAI 兼容接口（DeepSeek、OpenAI、Ollama、vLLM、LM Studio 等）。填好后点「试一下」。</p>
+    <p class="muted md-lead">支持任意 OpenAI 兼容接口（DeepSeek、OpenAI、Ollama、vLLM、LM Studio 等）。选一个常用服务商或手动填好后点「试一下」。</p>
+    ${presetsHtml}
     <label>服务地址<input name="base_url" value="${esc(it?.base_url || '')}" placeholder="如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1" required></label>
     <div class="md-two">
-      <label>模型名<input name="model" value="${esc(it?.model || '')}" placeholder="如 deepseek-chat / gpt-4o / qwen2.5" list="modelNames" required></label>
+      <label>模型名<input name="model" value="${esc(it?.model || '')}" placeholder="如 deepseek-flash / gpt-6.2-sol / qwen3.5-plus" list="modelNames" required></label>
       <label>显示名称（可不填）<input name="name" value="${esc(it?.name || '')}" placeholder="自己认得出就行" maxlength="40"></label>
     </div>
     <div class="model-picks" hidden></div>
@@ -169,6 +185,31 @@ async function onClick(e) {
       renderModels();
     } else if (b.hasAttribute('data-form-test')) {
       await testForm(f);
+    } else if (b.dataset.preset) {
+      const p = PRESETS.find((x) => x.id === b.dataset.preset);
+      if (p && f) {
+        f.base_url.value = p.base_url;
+        f.model.value = p.model;
+        f.name.value = p.label;
+        const picks = $('.model-picks', f);
+        if (picks && p.models?.length) {
+          picks.hidden = false;
+          picks.innerHTML = p.models.map((x) => `<button type="button" class="btn btn-sec btn-sm" data-preset-model="${m.esc(x)}">${m.esc(x)}</button>`).join('');
+        }
+        for (const btn of f.querySelectorAll('.md-preset')) btn.classList.toggle('is-on', btn === b);
+        const msg = $('.md-msg', f);
+        if (msg) {
+          msg.className = 'md-msg';
+          msg.textContent = p.needKey ? `已填入 ${p.label} 地址，贴上 API Key 后点「试一下」或直接保存。` : `已填入本地 ${p.label} 地址，可直接点「试一下」检查本机模型。`;
+        }
+        (p.needKey ? f.api_key : f.model).focus({ preventScroll: true });
+      }
+    } else if (b.dataset.presetModel) {
+      if (f) {
+        f.model.value = b.dataset.presetModel;
+        const activePreset = PRESETS.find((x) => f.base_url.value.trim() === x.base_url);
+        if (activePreset) f.name.value = `${activePreset.label} · ${b.dataset.presetModel}`;
+      }
     } else if (b.dataset.pick) { // 模型名对不上：点服务上有的那个，填上再试
       f.model.value = b.dataset.pick;
       await testForm(f);

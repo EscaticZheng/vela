@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, agent_home, gitinfo, holidays, page_server, panel, pasted, routines, support_export
+from . import agent, agent_home, gitinfo, holidays, page_server, panel, pasted, prompts, routines, support_export
 from . import watch as watch_mod
 from .browser import BrowserService
 from .desktop import make_desktop
@@ -37,6 +37,19 @@ from .turns import Busy, TurnManager
 class TurnIn(BaseModel):
     text: str
     images: list[str] = []  # 输入框里粘贴的图片（data URL）
+    web_search: bool | None = None  # 对话模式：本轮是否联网搜索（None = 跟随 prefs.talk_web）
+
+
+class HandoffIn(BaseModel):
+    target_mode: str  # chat | code
+    folder: str = ""  # 转代码模式时必传：目标项目文件夹
+    writable_repos: list[str] | None = None
+
+
+class PersonaIn(BaseModel):
+    name: str
+    prompt: str
+    activate: bool = True
 
 
 class ScopeIn(BaseModel):
@@ -266,8 +279,15 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
     prefs = Prefs(data_dir)
 
     def turn_cfg(cfg, mode: str):
-        """轮次用的模型配置：思考强度按输入框底下这个模式选的（Prefs.think_chat / think_code），下一句话起生效。"""
-        return dataclasses.replace(cfg, thinking=prefs.get()["think_code" if mode == "code" else "think_chat"])
+        """轮次用的模型配置：思考强度按模式选的走，对话模式未开思考时按当前语气/角色隐式映射温度。"""
+        p = prefs.get()
+        key = "think_code" if mode == "code" else ("think_talk" if mode == "talk" else "think_chat")
+        think = p[key]
+        temp = cfg.temperature
+        if mode == "talk" and think == "off" and temp is None:
+            has_per = bool(p.get("talk_persona") and store.persona_get(p["talk_persona"]))
+            temp = prompts.talk_temperature(p.get("talk_tone", "natural"), has_persona=has_per)
+        return dataclasses.replace(cfg, thinking=think, temperature=temp)
     turns = TurnManager()
     browser = BrowserService(data_dir / "browser_profile")  # 用到时才打开浏览器窗口
     procs = ProcessManager()  # 代码模式的后台程序（开发服务器）
@@ -370,6 +390,58 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
     @app.put("/api/prefs")
     async def put_prefs(body: dict):
         return prefs.save(body)
+
+    # ---- 对话模式：内置语气 + 自定义角色预设 ----
+    def _talk_presets_payload() -> dict:
+        p = prefs.get()
+        personas = store.persona_list()
+        active_pid = p.get("talk_persona") or ""
+        if active_pid and not any(x["id"] == active_pid for x in personas):
+            active_pid = ""
+            prefs.save({"talk_persona": ""})
+        tones = [{"id": k, "name": v["name"], "desc": v["desc"]} for k, v in prompts.TALK_TONES.items()]
+        return {"tones": tones, "personas": personas, "active_tone": p["talk_tone"], "active_persona": active_pid}
+
+    def _clean_persona(body: PersonaIn) -> tuple[str, str]:
+        name = (body.name or "").strip()
+        prompt = (body.prompt or "").strip()
+        if not name:
+            raise HTTPException(400, "给这个角色起个名字")
+        if len(name) > 30:
+            raise HTTPException(400, "角色名太长（最多 30 个字）")
+        if not prompt:
+            raise HTTPException(400, "写一段角色设定或说话要求")
+        if len(prompt) > 4000:
+            raise HTTPException(400, "角色设定太长（最多 4000 字）")
+        return name, prompt
+
+    @app.get("/api/talk/presets")
+    async def get_talk_presets():
+        return _talk_presets_payload()
+
+    @app.post("/api/talk/personas")
+    async def create_talk_persona(body: PersonaIn):
+        name, prompt = _clean_persona(body)
+        it = store.persona_create(name, prompt)
+        if body.activate:
+            prefs.save({"talk_persona": it["id"]})
+        return {"item": it, **_talk_presets_payload()}
+
+    @app.put("/api/talk/personas/{pid}")
+    async def update_talk_persona(pid: str, body: PersonaIn):
+        name, prompt = _clean_persona(body)
+        it = store.persona_update(pid, name, prompt)
+        if not it:
+            raise HTTPException(404, "这个角色预设不在了")
+        return {"item": it, **_talk_presets_payload()}
+
+    @app.delete("/api/talk/personas/{pid}")
+    async def delete_talk_persona(pid: str):
+        if not store.persona_delete(pid):
+            raise HTTPException(404, "这个角色预设不在了")
+        if prefs.get().get("talk_persona") == pid:
+            prefs.save({"talk_persona": ""})
+        return {"ok": True, **_talk_presets_payload()}
 
     @app.post("/api/config/test")
     async def test_config():
@@ -525,7 +597,7 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
     @app.post("/api/sessions")
     async def create_session(body: SessionIn | None = None):
         body = body or SessionIn()
-        mode = "code" if body.mode == "code" else "chat"
+        mode = body.mode if body.mode in ("talk", "chat", "code") else "chat"
         if mode == "code":
             folder = Path(body.folder).expanduser() if body.folder else None
             if not folder or not folder.is_dir():
@@ -600,7 +672,7 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
                 fields["pinned_at"] = 0
         if "group_id" in body:
             if s["mode"] != "chat":
-                raise HTTPException(409, "代码模式的对话按文件夹归类，不用分组")
+                raise HTTPException(409, "只有通用模式的对话支持分组")
             gid = str(body["group_id"] or "").strip()
             if gid and not store.group_get(gid):
                 raise HTTPException(404, "分组不存在")
@@ -609,6 +681,90 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
         cur = store.get_session(sid)
         return {"ok": True, "title": cur["title"], "pinned_at": cur["pinned_at"],
                 "archived_at": cur["archived_at"], "group_id": cur["group_id"]}
+
+    def _build_handoff_context(turns_list: list[dict], max_chars: int = 12_000) -> tuple[str, int]:
+        """把原对话的问答整理成紧凑的交接上下文，保留最新几轮，避免塞爆目标模式窗口。"""
+        blocks: list[str] = []
+        for t in turns_list:
+            u = (t.get("user_text") or "").strip()
+            a = ((t.get("display") or {}).get("text") or "").strip()
+            if not u and not a:
+                continue
+            part = f"用户：{u}"
+            if a:
+                part += f"\n助手：{a}"
+            blocks.append(part)
+        if not blocks:
+            return "", 0
+        kept: list[str] = []
+        used = 0
+        for b in reversed(blocks):
+            if len(b) > 4000:
+                b = b[:3200].rstrip() + "\n…（已节选）…\n" + b[-600:].lstrip()
+            if kept and used + len(b) + 6 > max_chars:
+                break
+            kept.append(b)
+            used += len(b) + 6
+        kept.reverse()
+        omitted = len(blocks) - len(kept)
+        prefix = f"（前面省略了较早的 {omitted} 轮讨论）\n\n" if omitted > 0 else ""
+        return prefix + "\n\n---\n\n".join(kept), len(blocks)
+
+    @app.post("/api/sessions/{sid}/handoff")
+    async def handoff_session(sid: str, body: HandoffIn):
+        src = _session(sid)
+        target = body.target_mode
+        if target not in ("chat", "code"):
+            raise HTTPException(400, "只能转到通用（chat）或代码（code）模式")
+        folder: Path | None = None
+        if target == "code":
+            folder = Path(body.folder).expanduser() if body.folder else None
+            if not folder or not folder.is_dir():
+                raise HTTPException(400, "转到代码模式需要先选一个项目文件夹")
+        ctx_text, n_turns = _build_handoff_context(store.list_turns(sid))
+        if not ctx_text:
+            raise HTTPException(400, "这个对话里还没有可以带过去的内容")
+        dst = store.create_session(target)
+        meta = {
+            "handoff": {
+                "from_id": sid,
+                "from_mode": src["mode"],
+                "from_title": src["title"] or "对话",
+                "turns": n_turns,
+                "context": ctx_text,
+            }
+        }
+        upd: dict = {
+            "auto_allow": PERMS.index(prefs.get()["perm"]),
+            "meta": meta,
+        }
+        if src["title"]:
+            upd["title"] = src["title"]
+        scope = Scope()
+        if target == "code" and folder is not None:
+            scope.add(str(folder))
+            key = str(scope.folders[0])
+            saved = store.folder_get(key)
+            writable = body.writable_repos if body.writable_repos is not None else (saved or {}).get("writable")
+            repos_mod.set_writable(scope, writable)
+            store.folder_touch(key)
+            if body.writable_repos is not None:
+                store.folder_set_writable(key, body.writable_repos)
+            upd["scope"] = scope.to_json()
+        elif target == "chat":
+            src_scope = Scope.from_json(src["scope"])
+            for p in [*src_scope.folders, *src_scope.files]:
+                try:
+                    scope.add(str(p))
+                except FileNotFoundError:
+                    pass
+            if not scope.empty:
+                upd["scope"] = scope.to_json()
+        store.update_session(dst["id"], **upd)
+        out = store.get_session(dst["id"])
+        repos = repos_mod.summary(Scope.from_json(out["scope"])) if target == "code" else []
+        return {**{k: v for k, v in out.items() if k != "history"},
+                "repos": repos if len(repos) >= 2 else []}
 
     @app.delete("/api/sessions/{sid}")
     async def delete_session(sid: str):
@@ -627,7 +783,12 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
             raise HTTPException(409, "正在进行时不能改文件范围，等这一步做完")
         scope = Scope.from_json(s["scope"])
         missing = []
+        skipped_dirs = []
         for p in body.add:
+            path_obj = Path(p).expanduser()
+            if s["mode"] == "talk" and path_obj.is_dir():
+                skipped_dirs.append(p)
+                continue
             try:
                 scope.add(p)
             except FileNotFoundError:
@@ -635,7 +796,10 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
         for p in body.remove:
             scope.remove(p)
         store.update_session(sid, scope=scope.to_json())
-        return {"scope": scope.to_json(), "label": _attach_label(scope), "missing": missing}
+        if skipped_dirs and not scope.files and not body.remove:
+            raise HTTPException(400, "对话模式只支持添加参考文件；要处理整个文件夹，请切到「通用」模式")
+        return {"scope": scope.to_json(), "label": _attach_label(scope), "missing": missing,
+                "skipped_dirs": skipped_dirs}
 
     # ---- 代码模式：一个文件夹里有多个仓库时，这次改哪几个 ----
     @app.get("/api/repos")
@@ -1133,6 +1297,15 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
             scope.saved += [p for p in image_paths if p not in scope.saved]
             store.update_session(sid, scope=scope.to_json())
 
+        cur_prefs = prefs.get()
+        use_web = (cur_prefs["talk_web"] == "on") if body.web_search is None else bool(body.web_search)
+        talk_tone = cur_prefs.get("talk_tone", "natural")
+        persona_prompt = ""
+        if s["mode"] == "talk" and cur_prefs.get("talk_persona"):
+            per = store.persona_get(cur_prefs["talk_persona"])
+            if per:
+                persona_prompt = per["prompt"]
+
         async def run(ctl):
             llm = LLM(turn_cfg(cfg, s["mode"]))
             if hasattr(llm, "set_cancel"):
@@ -1140,9 +1313,11 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
             try:
                 await agent.run_turn(llm=llm, store=store, session_id=sid, turn_id=t["id"], user_text=text,
                                      images=image_paths, ctl=ctl, data_dir=data_dir, vision=cfg.vision, browser=browser, procs=procs,
-                                     pages=pages, desktop=desktop if s["mode"] != "code" else None,
+                                     pages=pages, desktop=desktop if s["mode"] == "chat" else None,
                                      context_window=cfg.context_window, max_parallel=cfg.max_parallel,
-                                     explore_mode=prefs.get()["explore"])
+                                     explore_mode=cur_prefs["explore"],
+                                     web_search=use_web if s["mode"] == "talk" else False,
+                                     talk_tone=talk_tone, persona_prompt=persona_prompt)
             finally:
                 await llm.close()
 

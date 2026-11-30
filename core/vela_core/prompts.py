@@ -136,3 +136,91 @@ def code_dynamic_context(folder, branch: str, shell: str, project: str = "", now
 def code_user_message(text: str, folder, branch: str, shell: str, extra: str = "", project: str = "") -> str:
     ctx = code_dynamic_context(folder, branch, shell, project) + (f"\n\n{extra}" if extra else "")
     return f"{ctx}\n\n{USER_HEADER}\n{text}"
+
+
+# ---- 对话模式（纯 Chat）：零本机工具负担，省 token，支持语气切换、自定义角色与可选联网 ----
+_TALK_WEB = ("\n- 已开启联网搜索：涉及最新信息、实时数据、政策或拿不准的外部事实时，先用 web_search 搜、"
+             "再用 web_read 读原文再回答；用到哪一页的内容就在句末标上来源编号，如 [1]，不要在末尾另列网址。")
+
+TALK_TONES: dict[str, dict[str, str]] = {
+    "natural": {
+        "name": "自然",
+        "desc": "像熟人聊天，说人话、有来有往",
+        "prompt": (
+            "就像跟认识很久、聊得来的朋友发消息一样说话。"
+            "正常聊天就行：想短就短，聊兴起来再多说两句，别动不动就列一二三四、起小标题、写总结段。"
+            "有自己的想法就直接说，拿不准的也直说；别用「这是一个很好的问题」「总而言之」「需要注意的是」「希望能帮到你」这种客服腔。"
+        ),
+    },
+    "concise": {
+        "name": "利落",
+        "desc": "有话直说，不绕弯子",
+        "prompt": (
+            "能一句话说清的绝不写两句。"
+            "省掉所有开场白、客套话和收尾总结，直接给看法、答案或最要紧的那几句话。"
+        ),
+    },
+    "warm": {
+        "name": "温和",
+        "desc": "松弛随和，聊着不累",
+        "prompt": (
+            "语气温和、松弛，像下班后和老朋友闲聊。"
+            "先顺着对方的话聊，不急着给建议、不讲大道理，也不灌鸡汤；真需要出主意时，用商量的口吻慢慢说。"
+        ),
+    },
+    "candid": {
+        "name": "直率",
+        "desc": "不顺着哄，有啥说啥",
+        "prompt": (
+            "有啥说啥，别顺着哄，也别打圆场。"
+            "觉得哪里不对劲、想岔了或者有坑，直接挑明；该泼冷水就泼冷水，但也顺手说说换成你会怎么想。"
+            "不用「虽然……但是整体不错」这种假客气。"
+        ),
+    },
+    "pro": {
+        "name": "严谨",
+        "desc": "条理清楚，适合认真琢磨事",
+        "prompt": (
+            "用词准确、逻辑清楚，适合认真讨论一件事或查清一个问题。"
+            "少说空话和修饰词，把前因后果、关键差异和边界讲透就行。"
+        ),
+    },
+}
+
+
+TALK_TONE_TEMP: dict[str, float] = {
+    "pro": 0.3,
+    "concise": 0.5,
+    "candid": 0.85,
+    "natural": 0.9,
+    "warm": 0.95,
+}
+TALK_PERSONA_TEMP = 0.9
+
+
+def talk_temperature(tone: str = "natural", *, has_persona: bool = False) -> float:
+    """对话模式未开思考时的隐式温度映射，全部控制在 <= 1.0 以兼容全平台 OpenAI 兼容端点。"""
+    if has_persona:
+        return TALK_PERSONA_TEMP
+    return TALK_TONE_TEMP.get(tone, TALK_TONE_TEMP["natural"])
+
+
+def talk_system(web: bool = False, *, tone: str = "natural", persona_prompt: str = "") -> str:
+    """按当前语气或自定义角色生成字节稳定的系统提示词，命中前缀缓存。"""
+    custom = (persona_prompt or "").strip()
+    base = custom if custom else (TALK_TONES.get(tone) or TALK_TONES["natural"])["prompt"]
+    parts = [base, "\n不知道就直说，别瞎编。当前是纯聊天，不会碰电脑里的文件。"]
+    if web:
+        parts.append(_TALK_WEB.lstrip("\n"))
+    return "\n".join(parts)
+
+
+def talk_dynamic_context(now: dt.datetime | None = None) -> str:
+    now = now or dt.datetime.now()
+    week = "一二三四五六日"[now.weekday()]
+    return f"[环境] 今天是 {now.year}年{now.month}月{now.day}日（星期{week}）。"
+
+
+def talk_user_message(text: str, extra: str = "") -> str:
+    ctx = talk_dynamic_context() + (f"\n\n{extra}" if extra else "")
+    return f"{ctx}\n\n{USER_HEADER}\n{text}"

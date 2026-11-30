@@ -1141,6 +1141,76 @@ def diag_tool() -> Tool:
                 run_diagnostic, "read", lambda a: f"检查了{_DIAG_LABEL.get(str(a.get('item')), '电脑')}")
 
 
+def read_reference_files(paths: list[Path], ctx: ToolContext, *,
+                         max_total: int = 24_000, max_per: int = 12_000) -> tuple[str, list[bytes]]:
+    """对话模式（talk）的只读参考文件提取：绝不写盘、不挂文件工具，把文本/文档摘进本轮参考上下文。"""
+    if not paths:
+        return "", []
+    blocks: list[str] = []
+    images: list[bytes] = []
+    used = 0
+    for p in paths:
+        if ctx.should_stop():
+            break
+        if not p.is_file():
+            blocks.append(f"### 参考文件：{p.name}\n（文件已不存在，无法读取）")
+            continue
+        ext = p.suffix.lower()
+        if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"):
+            try:
+                raw = p.read_bytes()
+            except OSError as e:
+                blocks.append(f"### 参考文件：{p.name}\n（读取失败：{e}）")
+                continue
+            if _image_ok(raw) and len(images) < 6:
+                images.append(raw)
+                blocks.append(f"### 参考图片：{p.name}\n（图片已随本轮消息附上，请直接查看）")
+            else:
+                blocks.append(f"### 参考图片：{p.name}\n（图片损坏或超出数量上限，未附上）")
+            continue
+        if ext in (".doc", ".xls", ".ppt", ".wps", ".et"):
+            blocks.append(f"### 参考文件：{p.name}\n（旧版 Office 格式暂不支持直接提取，请另存为 .docx/.xlsx/.pptx 或切到通用模式处理）")
+            continue
+        text = ""
+        try:
+            if ext in (".xlsx", ".xlsm"):
+                text = excel_service.read_sheet(p.read_bytes(), p.name)
+            elif ext in _DOC_KINDS:
+                doc = open_doc(p, ctx)
+                if doc is None:
+                    text = "（无法解析此文档）"
+                elif doc.kind == "pdf" and not any(
+                        ln.strip() and ln != longdoc.SCANNED_LINE and not longdoc._PDF_PAGE.match(ln) for ln in doc.lines):
+                    text = "（此 PDF 为扫描图片，无法提取文字；如需识别或深入处理，可切到「通用」模式）"
+                else:
+                    text = "\n".join(doc.lines)
+            else:
+                raw = p.read_bytes()
+                if not raw:
+                    text = "（空文件）"
+                elif b"\x00" in raw[:4096]:
+                    text = "（非文本二进制文件，无法在纯对话模式下直接阅读）"
+                else:
+                    text = raw.decode("utf-8", errors="replace")
+        except Exception as e:  # noqa: BLE001
+            text = f"（读取失败：{e}）"
+        budget = min(max_per, max(0, max_total - used))
+        if budget <= 0:
+            blocks.append(f"### 参考文件：{p.name}\n（已达本轮参考字数上限，未展开；如需完整精读多份长文档，可一键转到「通用」模式）")
+            continue
+        clipped = False
+        if len(text) > budget:
+            text = text[:budget].rstrip()
+            clipped = True
+        used += len(text)
+        tail = "\n…[内容较长已截断；如需完整精读或修改原件，可切到「通用」模式]" if clipped else ""
+        blocks.append(f"### 参考文件：{p.name}\n{text}{tail}")
+    if not blocks:
+        return "", images
+    header = "[以下为用户附带的只读参考文件，仅用于回答问题，不会修改原件]\n\n"
+    return header + "\n\n".join(blocks), images
+
+
 def all_tools(browser: bool = False, desktop: bool = False) -> dict[str, Tool]:
     from .desktop.tools import desktop_tools
     from .web_tools import web_tools
@@ -1149,4 +1219,4 @@ def all_tools(browser: bool = False, desktop: bool = False) -> dict[str, Tool]:
                                 diag_tool(), ask_user_tool()]}
 
 
-__all__ = ["Tool", "ToolContext", "ToolResult", "OutOfScope", "all_tools"]
+__all__ = ["Tool", "ToolContext", "ToolResult", "OutOfScope", "all_tools", "read_reference_files"]

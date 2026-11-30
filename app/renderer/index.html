@@ -9,16 +9,19 @@
 </head>
 <body>
 <header id="titlebar">
-  <button class="icon-btn tb-side" id="sideToggle" aria-label="收起侧栏" title="收起侧栏" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/></svg></button>
-  <button class="icon-btn tb-side" id="sideNew" aria-label="新对话" title="新对话" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-  <div class="brand">
-    <svg class="ic ic-brand" viewBox="0 0 24 24" aria-hidden="true"><rect class="brand-bg" x="0.5" y="0.5" width="23" height="23" rx="5.5"/><path d="M5.5 4.6Q4.6 12 10.1 19H12.6L9.1 9.4Z" fill="#faf9f6" stroke="none"/><path d="M18.6 5.5Q19 12.5 14.2 18.6L12.8 15.1L15.2 9Z" fill="#2ec4b6" stroke="none"/></svg>
-    轻舟 · Vela
+  <div class="tb-left">
+    <button class="icon-btn tb-side" id="sideToggle" aria-label="收起侧栏" title="收起侧栏" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/></svg></button>
+    <button class="icon-btn tb-side" id="sideNew" aria-label="新对话" title="新对话" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <div class="brand">
+      <svg class="ic ic-brand" viewBox="0 0 24 24" aria-hidden="true"><rect class="brand-bg" x="0.5" y="0.5" width="23" height="23" rx="5.5"/><path d="M5.5 4.6Q4.6 12 10.1 19H12.6L9.1 9.4Z" fill="#faf9f6" stroke="none"/><path d="M18.6 5.5Q19 12.5 14.2 18.6L12.8 15.1L15.2 9Z" fill="#2ec4b6" stroke="none"/></svg>
+      <span class="brand-name">轻舟 · Vela</span>
+    </div>
   </div>
   <span class="tb-sep" aria-hidden="true"></span>
   <nav class="mode-seg" id="modeSeg" aria-label="模式">
     <button data-mode="chat" aria-pressed="true" title="通用模式：文档处理、文件夹汇总、上网查资料、例行任务等"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg><span>通用</span></button>
     <button data-mode="code" aria-pressed="false" title="代码模式：打开项目文件夹读改代码、跑命令、看改动、提交"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8l-4 4 4 4M15.5 8l4 4-4 4M13.5 6l-3 12"/></svg><span>代码</span></button>
+    <button data-mode="talk" aria-pressed="false" title="对话模式：纯聊天、省 Token、可选联网与只读参考文件，不改动电脑文件"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5c0 4-3.6 7-8 7-1.2 0-2.3-.2-3.3-.7L4.5 19l1.2-3.4A6.7 6.7 0 0 1 4 11.5c0-4 3.6-7 8-7s8 3 8 7z"/></svg><span>对话</span></button>
   </nav>
   <div class="titlebar-right">
     <button class="tb-pane" id="paneToggle" aria-label="浏览器" title="打开或收起内置浏览器" aria-pressed="false" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></svg><span>浏览器</span></button>
@@ -181,6 +184,12 @@
       <button type="button" class="btn btn-sec btn-sm" id="abUnarchive">取消归档</button>
       <button type="button" class="btn btn-sec btn-sm ab-del" id="abDelete">删除</button>
     </div>
+    <div id="handoffBar" hidden>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7A2.5 2.5 0 0 1 16.5 16H11l-4.5 3.5V16H7.5A2.5 2.5 0 0 1 5 13.5z"/></svg>
+      <span class="ab-text" id="handoffText"></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec btn-sm" id="handoffBack">查看原对话</button>
+    </div>
     <div id="scroller">
       <div id="welcome" class="col">
         <h1 id="welcomeTitle">今天要做什么？</h1>
@@ -220,8 +229,17 @@
           <label for="input" class="sr-only">输入要做的事</label>
           <textarea id="input" rows="3" placeholder="说说要做的事，或把文件、文件夹拖进来"></textarea>
           <div class="composer-bar">
-            <button class="btn btn-sec btn-sm" id="addFiles"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7l-7.5 7.5a2 2 0 0 0 2.8 2.8L19 9.6a4 4 0 0 0-5.6-5.6L5.6 11.7a6 6 0 0 0 8.5 8.5L20 14"/></svg>添加文件</button>
+            <button class="btn btn-sec btn-sm" id="addFiles"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7l-7.5 7.5a2 2 0 0 0 2.8 2.8L19 9.6a4 4 0 0 0-5.6-5.6L5.6 11.7a6 6 0 0 0 8.5 8.5L20 14"/></svg><span id="addFilesLabel">添加文件</span></button>
             <button class="btn btn-sec btn-sm" id="addFolder"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>选文件夹</button>
+            <button type="button" class="btn btn-sec btn-sm" id="webToggle" aria-pressed="false" title="开启后可在纯对话中联网查最新资料并附来源标注"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></svg><span>联网</span></button>
+            <span id="personaWrap">
+              <button type="button" class="btn btn-sec btn-sm" id="personaBtn" aria-haspopup="menu" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><span id="personaLabel">语气 · 自然</span><svg class="ic pm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+              <div id="personaMenu" role="menu" aria-label="语气与角色" hidden></div>
+            </span>
+            <span id="modelWrap">
+              <button type="button" class="btn btn-sec btn-sm" id="modelBtn" aria-haspopup="menu" aria-expanded="false"><span id="modelBtnLabel">模型</span><svg class="ic pm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+              <div id="modelMenu" role="menu" aria-label="切换模型" hidden></div>
+            </span>
             <span id="permWrap">
               <button class="btn btn-sec btn-sm" id="permBtn" aria-haspopup="menu" aria-expanded="false"><span id="permLabel">手动</span><svg class="ic pm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
               <div id="permMenu" role="menu" aria-label="模式" hidden></div>
@@ -236,7 +254,7 @@
             </span>
             <span class="hint" id="composerHint">Enter 发送 · Shift Enter 换行</span>
             <button class="btn btn-sec" id="stopBtn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>停止</button>
-            <button class="btn btn-pri btn-icon" id="sendBtn" aria-label="发送"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+            <button class="btn btn-pri btn-icon" id="sendBtn" aria-label="发送" title="发送（Enter 发送 · Shift Enter 换行）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
           </div>
         </div>
       </div>
@@ -366,6 +384,25 @@
       <span class="spacer"></span>
       <button type="button" class="btn btn-sec" id="projectCancel">取消</button>
       <button type="submit" class="btn btn-pri" id="projectSubmit">新建</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="personaDlg" aria-labelledby="personaDlgTitle">
+  <form method="dialog" id="personaForm">
+    <h2 id="personaDlgTitle">新建角色</h2>
+    <p class="muted">想跟什么样的人聊天，直接写下来就行。</p>
+    <div id="personaIdeasWrap" class="per-ideas-wrap">
+      <span class="per-ideas-lbl">来点灵感</span>
+      <div id="personaIdeas" class="per-ideas"></div>
+    </div>
+    <label>叫什么<input name="pname" autocomplete="off" placeholder="比如：嘴毒老友、深夜树洞、某个虚构人物" required maxlength="30"></label>
+    <label>ta 是谁、怎么说话<textarea name="pprompt" rows="6" placeholder="随便写，比如：你是我认识多年的损友，爱吐槽但讲义气，别给我列一二三四，平时怎么聊天就怎么回我…" required maxlength="4000"></textarea></label>
+    <p class="muted per-msg" id="personaMsg" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" id="personaCancel">取消</button>
+      <button type="submit" class="btn btn-pri" id="personaSubmit">保存并开聊</button>
     </div>
   </form>
 </dialog>

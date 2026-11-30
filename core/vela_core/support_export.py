@@ -118,7 +118,7 @@ def _turn_md(t: dict, results: dict[str, str], live: dict | None = None) -> list
 
 
 def _session_md(s: dict, turns: list[dict], live: dict | None = None) -> list[str]:
-    mode = "代码" if s.get("mode") == "code" else "聊天"
+    mode = {"code": "代码", "talk": "对话"}.get(s.get("mode"), "通用")
     head = f"## 对话「{s.get('title') or '（无标题）'}」 · {mode}"
     out = [head, "", f"开始于 {_ts(s.get('created_at'))}，最后一次 {_ts(s.get('updated_at'))}"]
     scope = s.get("scope") or {}

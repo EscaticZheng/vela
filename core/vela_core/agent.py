@@ -28,10 +28,11 @@ from .changes import TurnChanges
 from .llm import LLM, ContextOverflow, ModelUnavailable, Usage, _StreamCancelled, _iter_cancelable
 from .scope import OutOfScope, Scope, default_save_dirs
 from .store import PERMS, Store
-from .tools import SKILL_MD_CAP, Tool, ToolContext, ToolResult, all_tools
+from .tools import SKILL_MD_CAP, Tool, ToolContext, ToolResult, all_tools, read_reference_files
 from .web_read import Sources, research_tools
 
 MAX_STEPS = 60
+MAX_STEPS_TALK = 12
 MAX_STEPS_CODE = 150  # 从零做一个应用：建十几个文件、装依赖、跑测试、起服务、开页面看，60 步不够
 # 改文件成功的那一步不计数（预算限制的是空转，不是干活），绝对上限是预算的这个倍数。
 # 线上真题回放：18 个导入接口跨三个仓库的适配，两次都在 150 步上停在半截，其中 69 步是在改文件。
@@ -385,7 +386,8 @@ def _summary(steps: list[dict], files: list[dict], elapsed: float) -> str:
 async def run_turn(*, llm: LLM, store: Store, session_id: str, turn_id: str, user_text: str,
                    ctl: TurnControl, images: list[Path] | None = None, data_dir: Path, vision: bool, browser=None, procs=None, pages=None, desktop=None,
                    context_window: int = 128_000, max_parallel: int = 4,
-                   explore_mode: str = "auto", routine: dict | None = None) -> None:
+                   explore_mode: str = "auto", routine: dict | None = None,
+                   web_search: bool = False, talk_tone: str = "natural", persona_prompt: str = "") -> None:
     """routine：这一轮是到点自动开始的例行任务（routines.py），照它点名的做法做，并告诉模型用户多半不在。"""
     sess = store.get_session(session_id) or {}
     scope = Scope.from_json(sess.get("scope"))
@@ -442,7 +444,16 @@ async def run_turn(*, llm: LLM, store: Store, session_id: str, turn_id: str, use
             print(f"[vela_agent {time.strftime('%H:%M:%S')}] 准备步骤 {label} 超时（>{timeout:.0f}s），已跳过继续", file=sys.stderr, flush=True)
         return default
 
-    if mode == "code":
+    ref_imgs: list[bytes] = []
+    if mode == "talk":
+        folder = None
+        tools = {t.name: t for t in research_tools(interactive=False)} if (web_search and browser is not None) else {}
+        ref_ctx = ""
+        if scope.files:
+            ref_ctx, ref_imgs = await _prep("ref_files", read_reference_files, list(scope.files), ctx, default=("", []))
+        system = prompts.talk_system(web=bool(tools), tone=talk_tone, persona_prompt=persona_prompt)
+        content = prompts.talk_user_message(user_text, ref_ctx)
+    elif mode == "code":
         from . import gitinfo, project_info
         from .code_tools import code_tools, shell_name
 
@@ -499,20 +510,31 @@ async def run_turn(*, llm: LLM, store: Store, session_id: str, turn_id: str, use
     if prep_dt >= 2.0:
         detail = f"（{'，'.join(prep_parts)}）" if prep_parts else ""
         print(f"[vela_agent {time.strftime('%H:%M:%S')}] 准备阶段耗时 {prep_dt:.1f}s{detail} mode={mode}", file=sys.stderr, flush=True)
-    tools.update({t.name: t for t in knowledge.memory_tools(store, mode, str(folder or ""))})
-    # 装不进上下文的文档：程序分段、并行摘记（digest.py）。超过窗口一半的文档，文档卡会让模型用它。
-    # 代码模式也带：需求文档、接口规范、日志这类长材料同样读不完（子任务 explore 里没有它，子任务只读只搜）
-    digester = digest.Digester(llm=llm, window=context_window, emit=ctl.emit, should_stop=ctl.cancel.is_set,
-                               max_parallel=max_parallel)
-    tools["digest_document"] = digest.digest_tool(lambda: digester)
-    ctx.digest_at = int(context_window * 0.5 / 0.6)
+    if mode != "talk":
+        tools.update({t.name: t for t in knowledge.memory_tools(store, mode, str(folder or ""))})
+        # 装不进上下文的文档：程序分段、并行摘记（digest.py）。超过窗口一半的文档，文档卡会让模型用它。
+        # 代码模式也带：需求文档、接口规范、日志这类长材料同样读不完（子任务 explore 里没有它，子任务只读只搜）
+        digester = digest.Digester(llm=llm, window=context_window, emit=ctl.emit, should_stop=ctl.cancel.is_set,
+                                   max_parallel=max_parallel)
+        tools["digest_document"] = digest.digest_tool(lambda: digester)
+        ctx.digest_at = int(context_window * 0.5 / 0.6)
+    handoff = (sess.get("meta") or {}).get("handoff")
+    if isinstance(handoff, dict) and handoff.get("context"):
+        src_title = handoff.get("from_title") or "之前的对话"
+        system += f"\n\n[从「对话」模式「{src_title}」带入的讨论上下文]\n{handoff['context']}"
     schemas = [t.schema for t in tools.values()]
     user_msg = {"role": "user", "content": content + _pasted_note(images, vision), "vela_turn": turn_id}
     sent_msg = user_msg
-    if images and vision:  # 图片只在这一轮的请求里，落盘的那份只留路径
+    all_imgs: list[bytes] = []
+    if vision:
+        if images:
+            all_imgs += [p.read_bytes() for p in images]
+        if ref_imgs:
+            all_imgs += ref_imgs[: max(0, 6 - len(all_imgs))]
+    if all_imgs:  # 图片只在这一轮的请求里，落盘的那份只留路径
         sent_msg = {**user_msg, "content": [{"type": "text", "text": content + _pasted_note(images, vision, here=True)},
-                                            *({"type": "image_url", "image_url": {"url": _data_url(p.read_bytes())}}
-                                              for p in images)],
+                                            *({"type": "image_url", "image_url": {"url": _data_url(b)}}
+                                              for b in all_imgs)],
                     "vela_plain": user_msg["content"]}
     steps: list[dict] = []
     ctl.steps = steps
@@ -552,7 +574,7 @@ async def run_turn(*, llm: LLM, store: Store, session_id: str, turn_id: str, use
         messages.append(msg)
         new.append(persisted if persisted is not None else msg)
 
-    max_steps = MAX_STEPS_CODE if mode == "code" else MAX_STEPS
+    max_steps = MAX_STEPS_CODE if mode == "code" else (MAX_STEPS_TALK if mode == "talk" else MAX_STEPS)
     used = 0
     noted = False
     budget_warned = False
