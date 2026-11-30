@@ -100,3 +100,14 @@ def test_embedded_pane_cards_say_do_it_in_the_pane():
     assert "右边的浏览器" in v["body"] and "重新打开" not in v["body"] and v["allow_label"] == "好了"
     lg = tool.confirm({"site": "OA"}, C)
     assert "登录" in lg["title"] and "右边" in lg["title"]
+
+
+def test_recognizes_wechat_captcha_and_hints_bilibili_video():
+    assert _challenge("微信公众平台", "https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?poc_token=abc", "")
+    assert _challenge("微信公众平台", "https://mp.weixin.qq.com/s?src=11", "环境异常\n当前环境异常，完成验证后即可继续访问。\n去验证")
+    assert not _challenge("环境异常排查指南", "https://mp.weixin.qq.com/s?__biz=123", "如何排查生产环境异常日志")
+
+    p = _Page(["十分钟揭秘DeepSeek原理_哔哩哔哩_bilibili"])
+    p.url = "https://www.bilibili.com/video/BV1SHNzefEMn/"
+    out = _snapshot(_Svc(p))
+    assert "web_read" in out and "B 站视频页" in out

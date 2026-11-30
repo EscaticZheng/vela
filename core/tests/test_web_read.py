@@ -183,3 +183,177 @@ def test_code_mode_variant_does_not_mention_browser_tools():
     assert "browser_snapshot" in {t.name: t.schema["function"]["description"] for t in web_read.research_tools()}["web_read"]
     from vela_core import prompts
     assert prompts.WEB_LINE in prompts.CODE_SYSTEM
+
+
+SOGOU_WEIXIN = """<html><body><ul>
+<li class="js-result-card-data result-card-wrap">
+  <a href="http://mp.weixin.qq.com/s?src=11&amp;signature=AAA" data-log='{"linkid":"title"}'>深度解析 DeepSeek 推理架构</a>
+  <a href="http://mp.weixin.qq.com/s?src=11&amp;signature=AAA" data-log='{"linkid":"summary"}'><p>本文从 MLA 与 MoE 两个核心点拆解底层原理。</p></a>
+  <a href="http://mp.weixin.qq.com/s?src=11&amp;signature=AAA" data-log='{"linkid":"metainfo"}'><div><span>机器之心</span><span>2026-06-02</span></div></a>
+</li>
+<li class="js-result-card-data result-card-wrap">
+  <a href="http://mp.weixin.qq.com/s?src=11&amp;signature=AAA" data-log='{"linkid":"title"}'>重复条目</a>
+</li>
+<li class="js-result-card-data result-card-wrap">
+  <a href="https://mp.weixin.qq.com/s?src=11&amp;signature=BBB" data-log='{"linkid":"title"}'>地方补贴新政一图读懂</a>
+  <a href="https://mp.weixin.qq.com/s?src=11&amp;signature=BBB" data-log='{"linkid":"summary"}'><p>自 7 月 1 日起执行，最高补贴 2000 元。</p></a>
+  <a href="https://mp.weixin.qq.com/s?src=11&amp;signature=BBB" data-log='{"linkid":"metainfo"}'><div><span>本地发布</span><span>2026-06-01</span></div></a>
+</li>
+</ul></body></html>"""
+
+BILI_SEARCH = """<html><body>
+<div class="bili-video-card">
+  <a href="//www.bilibili.com/video/BV1SHNzefEMn/?from=search"><span class="bili-video-card__stats__duration">09:23</span>
+    <span class="bili-video-card__stats--item">8.3万</span><span class="bili-video-card__stats--item">212</span></a>
+  <a href="//www.bilibili.com/video/BV1SHNzefEMn/?from=search"><h3 class="bili-video-card__info--tit" title="十分钟揭秘DeepSeek原理">十分钟揭秘DeepSeek原理</h3></a>
+  <span class="bili-video-card__info--author">赤川鹤鸣_Channel</span>
+  <span class="bili-video-card__info--date">· 2025年2月11日</span>
+</div>
+<div class="bili-video-card">
+  <a href="https://cm.bilibili.com/cm/api/fees/pc/sync/v2"><h3 class="bili-video-card__info--tit">推广广告视频</h3></a>
+  <span class="bili-video-card__info--author">某广告主</span>
+</div>
+</body></html>"""
+
+WEIXIN_ARTICLE = """<html><head><title>微信公众平台</title></head><body>
+<div class="rich_media_area_primary">
+  <h1 id="activity-name">深度解析 2026 算力补贴新政</h1>
+  <a id="js_name">政务解读号</a>
+  <em id="publish_time">2026-06-02</em>
+  <div id="js_content" style="visibility: hidden;">
+    <p>根据最新通知，中小企业采购国产算力服务可按实际费用 30% 申请年度补贴，单家企业上限 50 万元。</p>
+    <p>申报窗口期为每年 7 月 1 日至 8 月 15 日，需在一体化政务平台提交合同与发票原件扫描件。</p>
+  </div>
+</div>
+<div class="qr_code_pc">微信扫一扫关注该公众号</div>
+</body></html>"""
+
+
+def test_normalize_search_routes_site_mp_weixin_and_labels():
+    assert web_read._normalize_search("site:mp.weixin.qq.com 算力补贴", "web") == ("算力补贴", "weixin")
+    assert web_read._normalize_search("DeepSeek", "wechat") == ("DeepSeek", "weixin")
+    assert web_read._normalize_search("DeepSeek", "bili") == ("DeepSeek", "bilibili")
+    assert web_read._normalize_search("DeepSeek", "") == ("DeepSeek", "web")
+    tools = {t.name: t for t in web_read.research_tools()}
+    assert tools["web_search"].label({"query": "算力补贴", "source": "weixin"}) == "上网搜了公众号「算力补贴」"
+    assert tools["web_search"].label({"query": "DeepSeek", "source": "bilibili"}) == "上网搜了B站「DeepSeek」"
+    assert tools["web_search"].label({"query": "site:mp.weixin.qq.com 算力补贴"}) == "上网搜了公众号「算力补贴」"
+
+
+def test_weixin_and_bili_search_parsers(page):
+    page.set_content(SOGOU_WEIXIN)
+    rows = web_read._weixin_results(page)
+    assert len(rows) == 2  # 去重
+    assert rows[0]["url"] == "https://mp.weixin.qq.com/s?src=11&signature=AAA"  # 自动升 https
+    assert rows[0]["site"] == "机器之心" and rows[0]["date"] == "2026-06-02"
+    assert "MLA" in rows[0]["snippet"]
+
+    page.set_content(BILI_SEARCH)
+    brows = web_read._bili_results(page)
+    assert len(brows) == 1  # 过滤 cm.bilibili.com 推广广告
+    assert brows[0]["url"] == "https://www.bilibili.com/video/BV1SHNzefEMn/"
+    assert brows[0]["site"] == "赤川鹤鸣_Channel"
+    assert "09:23" in brows[0]["snippet"] and "8.3万" in brows[0]["snippet"]
+
+
+def test_extract_handles_wechat_article_and_huge_script_blobs(page):
+    page.set_content(WEIXIN_ARTICLE)
+    d = web_read._extract(page)
+    assert d["title"] == "深度解析 2026 算力补贴新政"
+    assert "公众号：政务解读号 · 发布时间：2026-06-02" in d["text"]
+    assert "单家企业上限 50 万元" in d["text"]
+    assert "微信扫一扫" not in d["text"]
+
+    # SPA 页面里 <script> 塞满巨大状态数据时，不应撑爆 total 导致可见正文容器被误判为 minor 而丢弃
+    huge_script = "<script>window.__DATA__='" + ("x" * 20000) + "';</script>"
+    spa = f"<html><body>{huge_script}<div class='page-side-wrap'><p>" + ("可见正文内容。" * 50) + "</p></div></body></html>"
+    page.set_content(spa)
+    assert "可见正文内容" in web_read._extract(page)["text"]
+
+
+def test_bili_wbi_sign_and_subtitle_formatting():
+    qs = web_read._bili_wbi_sign(
+        {"bvid": "BV1SHNzefEMn", "cid": 28331151211},
+        "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+        "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png",
+        wts=1700000000,
+    )
+    assert "bvid=BV1SHNzefEMn" in qs and "wts=1700000000" in qs and "&w_rid=" in qs
+    assert len(qs.split("w_rid=")[1]) == 32
+
+    body = [
+        {"from": 1.2, "to": 4.0, "content": "大家好今天我们讲 DeepSeek"},
+        {"from": 12.0, "to": 16.0, "content": "核心创新是 MLA 注意力机制"},
+        {"from": 55.0, "to": 60.0, "content": "第二部分讲强化学习训练流程"},
+    ]
+    sub = web_read._format_bili_subtitles(body, group_sec=40.0)
+    assert "[00:01]" in sub and "MLA 注意力机制" in sub
+    assert "[00:55]" in sub and "强化学习训练流程" in sub
+
+    picked = web_read._pick_bili_subtitle([
+        {"lan": "en-US", "subtitle_url": "//a/en.json", "ai_type": 0},
+        {"lan": "ai-zh", "subtitle_url": "//a/aizh.json", "ai_type": 1},
+        {"lan": "zh-CN", "subtitle_url": "//a/zh.json", "ai_type": 0},
+    ])
+    assert picked["lan"] == "zh-CN"  # 优先中文人工字幕
+
+
+def test_format_bili_video_with_and_without_login():
+    base = {
+        "url": "https://www.bilibili.com/video/BV1SHNzefEMn/",
+        "videoData": {
+            "bvid": "BV1SHNzefEMn",
+            "title": "十分钟揭秘DeepSeek原理",
+            "desc": "从零科普大语言模型原理和 DeepSeek 的创新点。",
+            "owner": {"name": "赤川鹤鸣_Channel", "mid": 1},
+            "pubdate": 1739260056,
+            "duration": 563,
+            "tname": "科技科普",
+            "stat": {"view": 83009, "like": 2710, "coin": 1069, "favorite": 3513, "reply": 213, "danmaku": 212},
+            "pages": [{"page": 1, "cid": 1, "part": "原理篇", "duration": 300},
+                      {"page": 2, "cid": 2, "part": "实操篇", "duration": 263}],
+        },
+        "p": 2,
+        "tags": ["DeepSeek", "大模型"],
+        "viewPoints": [{"from": 0, "to": 74, "content": "什么是LLM"}, {"from": 402, "to": 508, "content": "DeepSeek的创新点"}],
+        "pinnedComments": [{"user": "赤川鹤鸣_Channel", "like": 520, "msg": "参考论文与代码清单见评论"}],
+        "hotComments": [{"user": "课代表", "like": 88, "msg": "总结：MLA 降显存，GRPO 省掉价值网络"}],
+    }
+    # 1. 未登录：拿到简介、分P、章节、置顶与热评，并提示登录可解锁字幕和 AI 总结
+    unlogged = web_read._format_bili_video(
+        {**base, "isLogin": False, "needLoginSubtitle": True, "conclusion": {"code": -101}},
+        interactive=True,
+    )
+    t1 = unlogged["text"]
+    assert unlogged["is_bilibili"] is True
+    assert "# 十分钟揭秘DeepSeek原理" in t1 and "当前分P：P2 实操篇（共 2P）" in t1
+    assert "## 视频章节" in t1 and "[06:42–08:28] DeepSeek的创新点" in t1
+    assert "## UP主置顶评论" in t1 and "参考论文与代码清单" in t1
+    assert "## 热门评论" in t1 and "MLA 降显存" in t1
+    assert "browser_login" in t1
+
+    # 非交互模式（代码 / 对话模式）不提 browser_login
+    unlogged_ni = web_read._format_bili_video(
+        {**base, "isLogin": False, "needLoginSubtitle": True, "conclusion": {"code": -101}},
+        interactive=False,
+    )
+    assert "browser_login" not in unlogged_ni["text"] and "未登录 B 站" in unlogged_ni["text"]
+
+    # 2. 已登录：完整输出 AI 视频总结 + 字幕全文，不再出现未登录提示
+    logged = web_read._format_bili_video({
+        **base,
+        "isLogin": True,
+        "conclusion": {
+            "code": 0,
+            "data": {"model_result": {
+                "summary": "本视频用通俗例子解释了 LLM 与 DeepSeek 的核心架构。",
+                "outline": [{"title": "核心创新", "timestamp": 402, "part_outline": [{"timestamp": 410, "content": "提出 MLA 压缩 KV Cache"}]}],
+            }},
+        },
+        "subtitleLabel": "中文（自动生成）",
+        "subtitleBody": [{"from": 0, "to": 5, "content": "欢迎来到本期视频，今天拆解 DeepSeek 核心原理"}],
+    }, interactive=True)
+    t2 = logged["text"]
+    assert "## AI 视频总结" in t2 and "提出 MLA 压缩 KV Cache" in t2
+    assert "## 视频字幕（中文（自动生成））" in t2 and "拆解 DeepSeek 核心原理" in t2
+    assert "未登录 B 站" not in t2

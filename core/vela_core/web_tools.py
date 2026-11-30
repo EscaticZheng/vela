@@ -45,7 +45,7 @@ def _svc(ctx: ToolContext) -> BrowserService:
 
 # 人机验证页（Cloudflare「Just a moment」、百度安全验证……）。10-31 本机会话：fandom 弹出 Cloudflare 验证，
 # 模型看一眼就换了网站，用户眼看着页面被换掉、来不及也没被请去点验证，回复里也没提这个来源没看成
-_CHALLENGE_URL = re.compile(r"__cf_chl|/cdn-cgi/challenge|wappass\.baidu\.com|/captcha|[?&]captcha", re.I)
+_CHALLENGE_URL = re.compile(r"__cf_chl|/cdn-cgi/challenge|wappass\.baidu\.com|wappoc_appmsgcaptcha|secitptpage|/captcha|[?&]captcha", re.I)
 # 标题只认「整个标题就是在说验证」的形状：CSDN 是「请进行安全验证(Security Verification)」，
 # 「如何关闭滑块验证 - 知乎」「安全验证码绕过」这种讲验证的文章不算
 _CHALLENGE_TITLE = re.compile(r"^(?:Just a moment|请稍候|Attention Required)|"
@@ -53,6 +53,7 @@ _CHALLENGE_TITLE = re.compile(r"^(?:Just a moment|请稍候|Attention Required)|
                               r"^Security Verification$", re.I)
 _CHALLENGE_TEXT = re.compile(r"正在进行安全验证|Verifying you are human|Checking (?:if the site connection is secure|your browser)|"
                              r"访问的网站已开启安全防御|security defense enabled|"
+                             r"当前环境异常，完成验证后即可继续访问|"
                              r"(?:确认|验证)(?:您|你)是真人|请完成(?:下方|以下)?(?:安全)?验证|百度安全验证|拖动滑块|"
                              r"Please verify you are a human|unusual traffic", re.I)
 
@@ -101,6 +102,9 @@ _CHALLENGE_NOTE = ("[这是网站的人机验证页（认出依据：「{why}」
                    "不要不问用户就换网站；只有用户这次对话里已经对这个网站说过不验证，才直接换别的来源。"
                    "最后没看成这个网站的话，在回复里写明是哪个网站、因为验证没看成。]\n")
 
+_BILI_VIDEO_URL = re.compile(r"^https?://(?:www\.|m\.)?bilibili\.com/(?:video/(?:BV[0-9A-Za-z]+|av\d+)|list/)", re.I)
+_BILI_VIDEO_NOTE = "[这是 B 站视频页，页面结构里不含视频核心内容；直接调用 web_read 读当前网址，可提取完整简介、分P、章节看点、AI 总结、字幕文本与热门评论。]\n"
+
 
 def _snapshot(svc: BrowserService, prefix: str = "") -> str:
     page = svc.page()
@@ -122,6 +126,8 @@ def _snapshot(svc: BrowserService, prefix: str = "") -> str:
                 break
     if why:
         prefix += _CHALLENGE_NOTE.format(why=why)
+    elif _BILI_VIDEO_URL.search(page.url or ""):
+        prefix += _BILI_VIDEO_NOTE
     if len(tree) > SNAPSHOT_CAP:
         tree = tree[:SNAPSHOT_CAP] + "\n…[页面太长，后面截断了；需要后面的内容就先滚动或点进具体页面]"
     svc.last_title = page.title()
