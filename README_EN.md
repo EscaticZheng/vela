@@ -35,21 +35,22 @@ Switch to **Chat** mode for everyday conversation with zero local tool overhead:
 
 - **Tones & Custom Personas**: Choose from 5 built-in tones (*Natural*, *Concise*, *Warm*, *Candid*, *Rigorous*) or create custom personas—each with its own isolated memory layer and an optional toggle to share your base profile.
 - **Human-like Long-term Memory & Incognito**: Memories are ranked by importance and evolve with a natural forgetting curve and recall reinforcement. Start an **Incognito** chat anytime to neither read nor record memory.
-- **One-Click Mode Handoff**: When a casual conversation turns into real file work or coding, hand off the thread context directly into **General** or **Code** mode.
+- **One-Click Mode Handoff & Chat History Import**: When a casual conversation turns into real file work or coding, hand off the thread context directly into **General** or **Code** mode. You can also import your exported DeepSeek web chat history (folder / ZIP / JSON) directly into local SQLite from Settings.
 
 ---
 
-## Design Philosophy
+## Why Vela
 
-Most desktop AI tools either stop at a chat box—leaving you to copy-paste everything into Word or Excel by hand—or bury you under complex node graphs and IDE chrome.
+Most commercial AI apps today keep getting heavier and noisier—cramming discovery feeds, plugin marketplaces, paywall popups, and dozens of bloated features nobody asked for into a single client, while forcing cloud accounts, mandatory sync, and opaque telemetry that quietly harvests your chats, documents, and personal habits. Meanwhile, other desktop agents swing to the opposite extreme, burying everyday users under complex node graphs and IDE chrome.
 
-Vela aims for a quiet middle ground: **simple to look at, safe to trust, capable enough to finish real work.**
+Vela takes the opposite stand: **genuinely lightweight, strictly local-first, privacy-respecting, and focused on getting real work done.**
 
-- **One clean workspace, zero setup bloat**: No permanent file tree clutter, no YAML workflow syntax to learn. Drop a folder in and start talking.
+- **Lightweight by design, zero bloat**: Built with framework-free native ES modules and a lean local Python core. No ads, no feeds, no account login walls, no permanent file-tree clutter, and no YAML workflow syntax to learn—just a clean workspace where you drop files in and start working.
+- **Truly local-first & privacy-owned**: No cloud account system, no background telemetry, and no silently syncing your files or conversations to third-party servers. All chats, long-term memories, image attachments, and full-text indexes live solely in your local SQLite database. Requests go straight to the model endpoint you choose (and run 100% offline with local Ollama / vLLM / LM Studio), and you can even migrate your DeepSeek web chat archive back onto your own machine.
 - **Human-readable confirmations & real undo**: Three permission levels (*Manual*, *Auto*, *Bypass*). Every file write snapshots the original first. Irreversible actions—deleting files, `git push`, `git reset --hard`, submitting web forms—still pause for confirmation even in *Auto* mode.
 - **Edits native Office files directly**: Reads and edits `.docx`, `.xlsx`, `.pptx`, and `.pdf` in place while preserving layouts, tables, charts, and formulas. Handles long documents page-by-page with search and a reading ledger instead of overflowing context.
 - **Three modes, one engine**: *General* mode covers document processing, web research with inline citations (including WeChat and Bilibili extraction), an embedded browser pane, desktop UI automation, and scheduled/folder-watched routines. *Code* mode covers repo editing, command execution (sandboxed via `sandbox-exec` on macOS), background dev servers, and live Git diffs. *Chat* mode focuses on fast, low-token conversation with tones, custom personas, human-like long-term memory, incognito threads, and one-click handoff to execution modes.
-- **Model-agnostic & local-first**: Works with any OpenAI-compatible endpoint—DeepSeek, OpenAI, Ollama, vLLM, LM Studio, or your own gateway—with quick inline model switching. Conversations, memories, and caches live in a local SQLite database.
+- **Model-agnostic, zero vendor lock-in**: Works with any OpenAI-compatible endpoint—DeepSeek, OpenAI, Kimi, Qwen, GLM, Ollama, vLLM, LM Studio, or your own gateway—with instant inline switching.
 
 ---
 
