@@ -56,7 +56,7 @@ cd "$here"
 "${noproxy_upper[@]}" ELECTRON_MIRROR="${ELECTRON_MIRROR:-https://npmmirror.com/mirrors/electron/}" \
   npx --no-install electron-packager . Vela --platform=win32 --arch=x64 --out=dist --overwrite \
   --extra-resource="$stage/python" --extra-resource="$stage/core" \
-  --ignore='^/dist' --ignore='^/build-win\.sh' --ignore='^/pack_python\.py' --ignore='^/builder\.yml' --ignore='^/build/' --ignore='^/scripts/' --ignore='^/installer\.nsi' --ignore='^/node_modules' --ignore='node_modules/electron($|/)' --ignore='node_modules/@electron' \
+  --ignore='^/dist' --ignore='^/\.cache' --ignore='^/__pycache__' --ignore='^/\.DS_Store' --ignore='^/package-lock\.json' --ignore='^/build-.*\.sh' --ignore='^/pack_python\.py' --ignore='^/builder\.yml' --ignore='^/build($|/)' --ignore='^/scripts($|/)' --ignore='^/installer\.nsi' --ignore='^/node_modules' --ignore='node_modules/electron($|/)' --ignore='node_modules/@electron' \
   --prune=true --asar=false
 
 # 起不来时让用户双击它：在黑窗口里直接跑核心，各阶段耗时和报错都看得见

@@ -79,7 +79,7 @@ cd "$here"
   npx --no-install electron-packager . Vela --platform=darwin --arch="$ARCH" --out="$out" --overwrite \
   --icon=build/icon.icns --app-bundle-id=com.vela.desktop --app-version="$(node -p "require('./package.json').version")" \
   --extra-resource="$stage/python" --extra-resource="$stage/core" \
-  --ignore='^/dist' --ignore='^/build-.*\.sh' --ignore='^/pack_python\.py' --ignore='^/build/' --ignore='^/scripts/' --ignore='^/installer\.nsi' --ignore='^/node_modules' --ignore='node_modules/electron($|/)' --ignore='node_modules/@electron' \
+  --ignore='^/dist' --ignore='^/\.cache' --ignore='^/__pycache__' --ignore='^/\.DS_Store' --ignore='^/package-lock\.json' --ignore='^/build-.*\.sh' --ignore='^/pack_python\.py' --ignore='^/build($|/)' --ignore='^/scripts($|/)' --ignore='^/installer\.nsi' --ignore='^/node_modules' --ignore='node_modules/electron($|/)' --ignore='node_modules/@electron' \
   --prune=true --asar=false
 appdir="$out/Vela-darwin-$ARCH/Vela.app"
 # Electron 自带 55 种界面语言（约 44 MB），只留中文和英文
