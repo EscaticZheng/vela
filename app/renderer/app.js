@@ -53,6 +53,8 @@ const IC = {
   code: '<path d="M8.5 8l-4 4 4 4M15.5 8l4 4-4 4M13.5 6l-3 12"/>',
   grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
   chat: '<path d="M20 11.5c0 4-3.6 7-8 7-1.2 0-2.3-.2-3.3-.7L4.5 19l1.2-3.4A6.7 6.7 0 0 1 4 11.5c0-4 3.6-7 8-7s8 3 8 7z"/>',
+  incog: '<path d="M3 10h18M5 10l2-5h10l2 5"/><circle cx="8.5" cy="16" r="2.5"/><circle cx="15.5" cy="16" r="2.5"/><path d="M11 16h2"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9-4.3-4.1 5.9-.9z"/>',
 };
 const icon = (name, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[name]}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -295,6 +297,7 @@ const state = {
     } catch { return 'chat'; }
   })(),
   talkWeb: false, // 对话模式：是否开启联网搜索（prefs.talk_web）
+  draftIncognito: false, // 对话模式：准备开启无痕临时对话（还没发第一句）
   draftFolder: '', // 代码模式：选了文件夹、还没发第一句
   draftRepoList: [], // 代码模式：选的文件夹里有多个仓库时的清单（[{name, path}]），一个仓库或没有时为空
   draftRepos: [], // 还没有对话时勾的「这次要改」的仓库名
@@ -501,6 +504,7 @@ function threadItem(s, { showArchTag = false, inGroup = false, groupTag = '' } =
     <div class="thread-item${inGroup ? ' in-group' : ''}${checked ? ' is-selected' : ''}${state.batch && s.running ? ' is-busy' : ''}" role="${state.batch ? 'checkbox' : 'button'}" ${state.batch ? `aria-checked="${checked}"` : ''} tabindex="0" data-id="${s.id}" title="${esc(s.title || '新对话')}" ${current ? 'aria-current="page"' : ''}>
       ${state.batch ? `<input type="checkbox" class="vela-chk th-chk" tabindex="-1" ${checked ? 'checked' : ''} ${s.running ? 'disabled title="正在进行中，不能批量操作"' : ''} aria-hidden="true">` : ''}
       ${pinned ? `<span class="pin-ic" title="已置顶">${icon('pin')}</span>` : ''}
+      ${s.meta?.incognito ? `<span class="incog-ic" title="无痕对话 · 不读不记长期记忆">${icon('incog')}</span>` : ''}
       ${s.meta?.routine ? `<span class="rt-ic" title="例行任务，到点自动开始的">${icon('clock')}</span>` : ''}
       <span class="t">${esc(s.title || '新对话')}</span>
       ${badge ? `<span class="arch-tag">${esc(badge)}</span>` : ''}
@@ -659,6 +663,25 @@ function renderHandoffBar() {
   const turnsNote = h.turns ? `（${h.turns} 轮）` : '';
   $('#handoffText').textContent = `已带入对话「${h.from_title || '之前的对话'}」的讨论上下文${turnsNote}`;
   $('#handoffBack').hidden = !h.from_id;
+}
+
+function renderIncognitoBar() {
+  const bar = $('#incognitoBar');
+  if (!bar) return;
+  const isDraft = isTalk() && !state.current && state.draftIncognito;
+  const isSess = !!(state.current && state.current.mode === 'talk' && state.current.meta?.incognito);
+  const show = isDraft || isSess;
+  bar.hidden = !show;
+  $('#newIncog')?.classList.toggle('is-on', isDraft);
+  if (!show) return;
+  $('#incogExit').hidden = !isDraft;
+  $('#incogDelete').hidden = !isSess;
+}
+
+function flushTalkMemory(sess) {
+  if (!sess || sess.mode !== 'talk' || sess.meta?.incognito) return;
+  if (!(sess.turns?.length)) return;
+  api('POST', `/api/sessions/${sess.id}/flush-memory`).catch(() => {});
 }
 
 function renderSidebar() {
@@ -1306,12 +1329,14 @@ async function editRepos() {
   renderCodeChrome();
 }
 
-function newChat() {
+function newChat({ incognito = false } = {}) {
+  flushTalkMemory(state.current);
   closePages();
   stopTailing();
   state.current = null;
   state.draftScope = { folders: [], files: [] };
   state.draftGroupId = '';
+  state.draftIncognito = isTalk() && !!incognito;
   if (!isCode()) state.draftFolder = '';
   $('#thread').innerHTML = '';
   showWelcome(true);
@@ -1331,8 +1356,10 @@ function renderCodeChrome() {
   document.body.classList.toggle('code', code);
   document.body.classList.toggle('talk', talk);
   for (const b of document.querySelectorAll('#modeSeg [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode));
+  $('#newChatRow').hidden = code;
   $('#newChat').hidden = code;
   $('#openFolder').hidden = !code;
+  if ($('#openMemoryLabel')) $('#openMemoryLabel').textContent = talk ? '记忆' : '技能与记忆';
   $('#searchInput').placeholder = code ? '搜索代码对话' : talk ? '搜索聊天记录' : '搜索对话';
   if ($('#addFilesLabel')) $('#addFilesLabel').textContent = talk ? '附件' : '添加文件';
   $('#addFiles').title = talk ? '添加附件（仅作为聊天参考，不会改动原文件）' : '添加文件';
@@ -1363,6 +1390,7 @@ function renderCodeChrome() {
   $('#changes').hidden = !hasSession || !state.panelOpen;
   renderPerm();
   renderHandoffBar();
+  renderIncognitoBar();
   if (hasSession) refreshPanel(); else clearPanel();
 }
 
@@ -1430,6 +1458,7 @@ function setMode(mode) {
 async function openSession(id) {
   closePages(); // 从「它记得的」/ 设置那页点进对话：先回到对话区
   if (state.current?.id === id && !state.live) return;
+  if (state.current?.id !== id) flushTalkMemory(state.current);
   stopTailing();
   let s;
   try { s = await api('GET', `/api/sessions/${id}`); } catch (e) { return toast(e.message); }
@@ -1442,6 +1471,7 @@ async function openSession(id) {
   state.current = s;
   state.draftFolder = '';
   state.draftGroupId = '';
+  state.draftIncognito = false;
   const thread = $('#thread');
   thread.innerHTML = '';
   if (!s.turns.length && s.meta?.handoff?.context) {
@@ -2398,6 +2428,15 @@ async function listenFeed() {
           // 窗口在前台就只在侧栏顶上问；不在（收在托盘里、电脑刚醒）发系统通知
           if (!winFocused) vela.notify?.({ kind: 'missed', title: `例行任务没按时做 · ${ev.title}`, body: ev.files ? `有 ${ev.files} 份新文件还没做（来的时候 轻舟 没开），现在做吗？打开 轻舟 看看`
             : `${ev.when} 那次没做（当时 轻舟 没开），现在做吗？打开 轻舟 看看` });
+        } else if (ev.type === 'talk_memory_saved') {
+          if (isTalk() && ev.count > 0 && Array.isArray(ev.titles) && ev.titles.length) {
+            const preview = ev.titles.slice(0, 2).join('、') + (ev.titles.length > 2 ? ` 等 ${ev.titles.length} 条` : '');
+            toast(`记住了：${preview}`, {
+              ms: 4500,
+              actionText: '查看',
+              onAction: () => openMemory('notes'),
+            });
+          }
         }
       }
     } catch { /* 下面等一下再连 */ }
@@ -2522,10 +2561,16 @@ async function ensureSession() {
     renderCodeChrome();
     return state.current;
   }
-  const s = await api('POST', '/api/sessions', { mode: state.mode, ...(isChat() && state.draftGroupId ? { group_id: state.draftGroupId } : {}) });
+  const s = await api('POST', '/api/sessions', {
+    mode: state.mode,
+    ...(isChat() && state.draftGroupId ? { group_id: state.draftGroupId } : {}),
+    ...(isTalk() && state.draftIncognito ? { incognito: true } : {}),
+  });
   state.current = { ...s, turns: [] };
   state.draftGroupId = '';
+  state.draftIncognito = false;
   renderDraftGroup();
+  renderIncognitoBar();
   const add = [...state.draftScope.folders, ...state.draftScope.files];
   if (add.length) {
     const r = await api('POST', `/api/sessions/${s.id}/scope`, { add });
@@ -3140,6 +3185,30 @@ $('#newChat').addEventListener('click', () => {
   newChat();
   if (wasArch) refreshSessions();
 });
+$('#newIncog').addEventListener('click', () => {
+  const wasArch = state.archivedView;
+  if (wasArch) state.archivedView = false;
+  exitBatch(false);
+  newChat({ incognito: true });
+  if (wasArch) refreshSessions();
+});
+$('#incogExit').addEventListener('click', () => {
+  state.draftIncognito = false;
+  renderIncognitoBar();
+  $('#input').focus({ preventScroll: true });
+});
+$('#incogDelete').addEventListener('click', async () => {
+  if (!state.current) return;
+  if (state.live) return toast('正在回复中，先停下再删');
+  const id = state.current.id;
+  if (!confirmInline('删除这个无痕对话？')) return;
+  try {
+    await api('DELETE', `/api/sessions/${id}`);
+    newChat();
+    refreshSessions();
+    toast('已删除');
+  } catch (e) { toast(e.message); }
+});
 $('#openFolder').addEventListener('click', pickAndStart);
 $('#cbRepos').addEventListener('click', editRepos);
 $('#repoForm').addEventListener('submit', (e) => {
@@ -3213,7 +3282,7 @@ function markMemoryNav() {
 }
 $('#memTabs').addEventListener('click', () => queueMicrotask(markMemoryNav));
 $('#openRoutines').addEventListener('click', () => openMemory('routines'));
-$('#openMemory').addEventListener('click', () => openMemory('memory'));
+$('#openMemory').addEventListener('click', () => openMemory(isTalk() ? 'notes' : 'memory'));
 initPermPicker({ api, toast, esc, session: () => state.current });
 initExplorePicker({ api, toast, esc });
 initModelPicker({ api, toast, esc, onModelChange: loadConfig, openSettings });

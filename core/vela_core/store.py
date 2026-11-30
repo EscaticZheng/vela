@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS talk_personas (  -- 对话模式的自定义角色预
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   prompt TEXT NOT NULL,
+  share_profile INTEGER NOT NULL DEFAULT 1,  -- 1 = 了解用户的基础背景（profile）；0 = 完全白纸
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL
 );
@@ -72,7 +73,11 @@ CREATE TABLE IF NOT EXISTS knowledge (
   title TEXT NOT NULL,
   content TEXT NOT NULL,
   keywords TEXT NOT NULL DEFAULT '',
-  scope TEXT NOT NULL DEFAULT '',  -- '' = 哪里都用；否则是代码模式的文件夹路径，只在那个文件夹里用
+  scope TEXT NOT NULL DEFAULT '',  -- '' = 工作通用；'talk' = 对话默认角色；'talk:<pid>' = 自定义角色专属；其余 = 代码项目文件夹
+  kind TEXT NOT NULL DEFAULT 'fact',  -- fact | profile | milestone | preference | recent
+  importance INTEGER NOT NULL DEFAULT 3,  -- 1~5：5 核心永不忘，3~4 重要按月衰减，1~2 细节按天自然淡忘
+  last_used_at REAL NOT NULL DEFAULT 0,  -- 最近一次被提及/唤起的时间（0 回退 updated_at）
+  uses INTEGER NOT NULL DEFAULT 0,  -- 被回想/强化的次数
   source TEXT NOT NULL DEFAULT 'ai',  -- ai | user（在设置页里手写 / 改过）
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL
@@ -149,6 +154,18 @@ class Store:
             fcols = {r[1] for r in self._db.execute("PRAGMA table_info(folders)")}
             if "hidden" not in fcols:
                 self._db.execute("ALTER TABLE folders ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+            pcols = {r[1] for r in self._db.execute("PRAGMA table_info(talk_personas)")}
+            if "share_profile" not in pcols:
+                self._db.execute("ALTER TABLE talk_personas ADD COLUMN share_profile INTEGER NOT NULL DEFAULT 1")
+            kcols = {r[1] for r in self._db.execute("PRAGMA table_info(knowledge)")}
+            if "kind" not in kcols:
+                self._db.execute("ALTER TABLE knowledge ADD COLUMN kind TEXT NOT NULL DEFAULT 'fact'")
+            if "importance" not in kcols:
+                self._db.execute("ALTER TABLE knowledge ADD COLUMN importance INTEGER NOT NULL DEFAULT 3")
+            if "last_used_at" not in kcols:
+                self._db.execute("ALTER TABLE knowledge ADD COLUMN last_used_at REAL NOT NULL DEFAULT 0")
+            if "uses" not in kcols:
+                self._db.execute("ALTER TABLE knowledge ADD COLUMN uses INTEGER NOT NULL DEFAULT 0")
         self._backfill_turn_index()
 
     def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
@@ -243,29 +260,39 @@ class Store:
         return True
 
     # ---- 对话模式的自定义角色预设 ----
+    @staticmethod
+    def _persona(r: sqlite3.Row) -> dict:
+        d = dict(r)
+        d["share_profile"] = bool(d.get("share_profile", 1))
+        return d
+
     def persona_list(self) -> list[dict]:
-        return [dict(r) for r in self._q("SELECT id, name, prompt, created_at, updated_at FROM talk_personas ORDER BY updated_at DESC")]
+        rows = self._q("SELECT id, name, prompt, share_profile, created_at, updated_at FROM talk_personas ORDER BY updated_at DESC")
+        return [self._persona(r) for r in rows]
 
     def persona_get(self, pid: str) -> dict | None:
-        rows = self._q("SELECT id, name, prompt, created_at, updated_at FROM talk_personas WHERE id=?", (pid,))
-        return dict(rows[0]) if rows else None
+        rows = self._q("SELECT id, name, prompt, share_profile, created_at, updated_at FROM talk_personas WHERE id=?", (pid,))
+        return self._persona(rows[0]) if rows else None
 
-    def persona_create(self, name: str, prompt: str) -> dict:
+    def persona_create(self, name: str, prompt: str, *, share_profile: bool = True) -> dict:
         pid, now = new_id(), time.time()
-        self._q("INSERT INTO talk_personas(id, name, prompt, created_at, updated_at) VALUES (?,?,?,?,?)",
-                (pid, name.strip(), prompt.strip(), now, now))
+        self._q("INSERT INTO talk_personas(id, name, prompt, share_profile, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                (pid, name.strip(), prompt.strip(), 1 if share_profile else 0, now, now))
         return self.persona_get(pid)
 
-    def persona_update(self, pid: str, name: str, prompt: str) -> dict | None:
-        if not self.persona_get(pid):
+    def persona_update(self, pid: str, name: str, prompt: str, *, share_profile: bool | None = None) -> dict | None:
+        cur = self.persona_get(pid)
+        if not cur:
             return None
-        self._q("UPDATE talk_personas SET name=?, prompt=?, updated_at=? WHERE id=?",
-                (name.strip(), prompt.strip(), time.time(), pid))
+        sp = cur["share_profile"] if share_profile is None else bool(share_profile)
+        self._q("UPDATE talk_personas SET name=?, prompt=?, share_profile=?, updated_at=? WHERE id=?",
+                (name.strip(), prompt.strip(), 1 if sp else 0, time.time(), pid))
         return self.persona_get(pid)
 
     def persona_delete(self, pid: str) -> bool:
         if not self.persona_get(pid):
             return False
+        self.kb_delete_scope(f"talk:{pid}")
         self._q("DELETE FROM talk_personas WHERE id=?", (pid,))
         return True
 
@@ -333,11 +360,20 @@ class Store:
                 (tid, sid, seq, user_text, attach_label, now))
         return {"id": tid, "seq": seq}
 
+    def _is_incognito(self, sid: str) -> bool:
+        rows = self._q("SELECT meta FROM sessions WHERE id=?", (sid,))
+        if not rows:
+            return False
+        try:
+            return bool(json.loads(rows[0]["meta"] or "{}").get("incognito"))
+        except (TypeError, ValueError):
+            return False
+
     def finish_turn(self, tid: str, *, display: dict, changes: dict, status: str) -> None:
         self._q("UPDATE turns SET display=?, changes=?, status=?, ended_at=? WHERE id=?",
                 (json.dumps(display, ensure_ascii=False), json.dumps(changes, ensure_ascii=False), status, time.time(), tid))
         t = self.get_turn(tid)
-        if t:
+        if t and not self._is_incognito(t["session_id"]):
             self._index_turn(t)
 
     # ---- 以前的对话：全文检索 ----
@@ -347,26 +383,64 @@ class Store:
         self._q("INSERT INTO turns_fts(body, turn_id, session_id) VALUES (?,?,?)", (body, t["id"], t["session_id"]))
 
     def _backfill_turn_index(self) -> None:
-        """早于检索功能的库：一次性把已有的轮次补进索引。"""
+        """早于检索功能的库：一次性把已有的轮次补进索引（跳过无痕对话）。"""
         if self._q("SELECT 1 FROM turns_fts LIMIT 1") or not self._q("SELECT 1 FROM turns LIMIT 1"):
             return
         for r in self._q("SELECT * FROM turns WHERE status != 'running'"):
-            self._index_turn(self._turn(r))
+            t = self._turn(r)
+            if not self._is_incognito(t["session_id"]):
+                self._index_turn(t)
 
-    def search_turns(self, text: str, limit: int = 8, exclude_session: str = "") -> list[dict]:
+    def search_turns(self, text: str, limit: int = 8, exclude_session: str = "",
+                     *, mode: str | None = None, persona_id: str | None = None) -> list[dict]:
         q = match_query(text)
         if not q:
             return []
+        where = ["turns_fts MATCH ?", "t.session_id != ?"]
+        args: list = [q, exclude_session]
+        if mode:
+            where.append("s.mode = ?")
+            args.append(mode)
+        fetch_lim = limit * 4 if persona_id is not None else limit + 4
         rows = self._q(
-            "SELECT t.*, s.title AS session_title, s.mode AS session_mode FROM turns_fts f "
+            "SELECT t.*, s.title AS session_title, s.mode AS session_mode, s.meta AS session_meta FROM turns_fts f "
             "JOIN turns t ON t.id = f.turn_id JOIN sessions s ON s.id = t.session_id "
-            "WHERE turns_fts MATCH ? AND t.session_id != ? ORDER BY bm25(turns_fts) LIMIT ?",
-            (q, exclude_session, limit))
+            f"WHERE {' AND '.join(where)} ORDER BY bm25(turns_fts) LIMIT ?",
+            (*args, fetch_lim))
         out = []
         for r in rows:
+            meta = json.loads(r["session_meta"] or "{}")
+            if meta.get("incognito"):
+                continue
+            if persona_id is not None and str(meta.get("persona_id") or "") != persona_id:
+                continue
             d = self._turn(r)
             d["session_title"], d["session_mode"] = r["session_title"], r["session_mode"]
             out.append(d)
+            if len(out) >= limit:
+                break
+        return out
+
+    def recent_talk_sessions(self, *, exclude_session: str = "", persona_id: str = "", limit: int = 4) -> list[dict]:
+        """同一角色视角下最近的非无痕对话，用于跨会话连续感（「上次聊过什么」）。"""
+        rows = self._q(
+            "SELECT id, title, meta, updated_at FROM sessions "
+            "WHERE mode='talk' AND archived_at=0 AND id != ? ORDER BY updated_at DESC LIMIT 40",
+            (exclude_session,))
+        out = []
+        for r in rows:
+            meta = json.loads(r["meta"] or "{}")
+            if meta.get("incognito"):
+                continue
+            if str(meta.get("persona_id") or "") != persona_id:
+                continue
+            brief = str(meta.get("talk_brief") or "").strip()
+            title = str(r["title"] or "").strip()
+            if not brief and not title:
+                continue
+            out.append({"id": r["id"], "title": title, "brief": brief, "updated_at": float(r["updated_at"] or 0)})
+            if len(out) >= limit:
+                break
         return out
 
     # ---- 学会的做法 ----
@@ -455,11 +529,18 @@ class Store:
 
     # ---- 记住的事 ----
     def kb_list(self, folder: str | None = None) -> list[dict]:
-        """folder 为 None：全部（设置页用）；否则：通用的 + 这个文件夹的。"""
+        """folder 为 None：全部（设置页用）；否则：工作通用的 + 这个文件夹的。"""
         if folder is None:
             rows = self._q("SELECT * FROM knowledge ORDER BY updated_at DESC")
         else:
             rows = self._q("SELECT * FROM knowledge WHERE scope='' OR scope=? ORDER BY created_at", (folder,))
+        return [dict(r) for r in rows]
+
+    def kb_list_exact(self, scope: str, *, kind: str | None = None) -> list[dict]:
+        if kind is None:
+            rows = self._q("SELECT * FROM knowledge WHERE scope=? ORDER BY created_at", (scope,))
+        else:
+            rows = self._q("SELECT * FROM knowledge WHERE scope=? AND kind=? ORDER BY created_at", (scope, kind))
         return [dict(r) for r in rows]
 
     def kb_get(self, kid: str) -> dict | None:
@@ -471,24 +552,52 @@ class Store:
         return dict(rows[0]) if rows else None
 
     def kb_save(self, *, title: str, content: str, keywords: str = "", scope: str = "", source: str = "ai",
-                kid: str | None = None) -> dict:
+                kid: str | None = None, kind: str | None = None, importance: int | None = None,
+                touch_used: bool = True) -> dict:
         now = time.time()
         title, content, keywords = title.strip(), content.strip(), keywords.strip()
-        if kid and self.kb_get(kid):
-            self._q("UPDATE knowledge SET title=?, content=?, keywords=?, scope=?, source=?, updated_at=? WHERE id=?",
-                    (title, content, keywords, scope, source, now, kid))
+        old = self.kb_get(kid) if kid else None
+        k_val = (kind.strip() if isinstance(kind, str) and kind.strip() else None) or (old["kind"] if old else "fact")
+        if importance is None:
+            imp_val = int(old["importance"]) if old else 3
+        else:
+            imp_val = max(1, min(5, int(importance)))
+        if old:
+            last_used = now if touch_used else float(old.get("last_used_at") or old["updated_at"])
+            uses_val = int(old.get("uses") or 0) + (1 if touch_used else 0)
+            self._q(
+                "UPDATE knowledge SET title=?, content=?, keywords=?, scope=?, kind=?, importance=?, "
+                "last_used_at=?, uses=?, source=?, updated_at=? WHERE id=?",
+                (title, content, keywords, scope, k_val, imp_val, last_used, uses_val, source, now, kid))
         else:
             kid = new_id()
-            self._q("INSERT INTO knowledge(id, title, content, keywords, scope, source, created_at, updated_at) "
-                    "VALUES (?,?,?,?,?,?,?,?)", (kid, title, content, keywords, scope, source, now, now))
+            self._q(
+                "INSERT INTO knowledge(id, title, content, keywords, scope, kind, importance, last_used_at, uses, source, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (kid, title, content, keywords, scope, k_val, imp_val, now, 0, source, now, now))
         self._q("DELETE FROM knowledge_fts WHERE kid=?", (kid,))
         self._q("INSERT INTO knowledge_fts(head, body, kid) VALUES (?,?,?)",
                 (index_text(title, keywords), index_text(content), kid))
         return self.kb_get(kid)
 
+    def kb_touch(self, kids: list[str]) -> None:
+        """记忆被回想命中时刷新活跃时间并累加回想次数（间隔强化）。"""
+        if not kids:
+            return
+        now = time.time()
+        with self._lock:
+            for kid in kids:
+                self._db.execute("UPDATE knowledge SET last_used_at=?, uses = uses + 1 WHERE id=?", (now, kid))
+
     def kb_delete(self, kid: str) -> None:
         self._q("DELETE FROM knowledge_fts WHERE kid=?", (kid,))
         self._q("DELETE FROM knowledge WHERE id=?", (kid,))
+
+    def kb_delete_scope(self, scope: str) -> None:
+        ids = [r["id"] for r in self._q("SELECT id FROM knowledge WHERE scope=?", (scope,))]
+        for kid in ids:
+            self._q("DELETE FROM knowledge_fts WHERE kid=?", (kid,))
+        self._q("DELETE FROM knowledge WHERE scope=?", (scope,))
 
     def kb_search(self, text: str, folder: str = "", limit: int = 30) -> list[dict]:
         """标题和关键词的权重是正文的 4 倍：作者直说了这条是关于什么的。"""
@@ -499,6 +608,23 @@ class Store:
             "SELECT k.*, bm25(knowledge_fts, 4.0, 1.0) AS score FROM knowledge_fts f JOIN knowledge k ON k.id = f.kid "
             "WHERE knowledge_fts MATCH ? AND (k.scope='' OR k.scope=?) ORDER BY score LIMIT ?", (q, folder, limit))
         return [dict(r) for r in rows]
+
+    def kb_search_scopes(self, text: str, scopes: list[str], *, kind: str | None = None, limit: int = 10) -> list[dict]:
+        q = match_query(text)
+        if not q or not scopes:
+            return []
+        ph = ",".join("?" for _ in scopes)
+        sql = (
+            "SELECT k.*, bm25(knowledge_fts, 4.0, 1.0) AS score FROM knowledge_fts f JOIN knowledge k ON k.id = f.kid "
+            f"WHERE knowledge_fts MATCH ? AND k.scope IN ({ph})"
+        )
+        args: list = [q, *scopes]
+        if kind is not None:
+            sql += " AND k.kind = ?"
+            args.append(kind)
+        sql += " ORDER BY score LIMIT ?"
+        args.append(limit)
+        return [dict(r) for r in self._q(sql, tuple(args))]
 
     def get_turn(self, tid: str) -> dict | None:
         rows = self._q("SELECT * FROM turns WHERE id=?", (tid,))

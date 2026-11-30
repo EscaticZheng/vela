@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, agent_home, gitinfo, holidays, page_server, panel, pasted, prompts, routines, support_export
+from . import agent, agent_home, gitinfo, holidays, page_server, panel, pasted, prompts, routines, support_export, talk_memory
 from . import watch as watch_mod
 from .browser import BrowserService
 from .desktop import make_desktop
@@ -49,6 +49,7 @@ class HandoffIn(BaseModel):
 class PersonaIn(BaseModel):
     name: str
     prompt: str
+    share_profile: bool = True
     activate: bool = True
 
 
@@ -72,6 +73,7 @@ class SessionIn(BaseModel):
     folder: str = ""  # 代码模式：先打开一个文件夹
     writable_repos: list[str] | None = None  # 文件夹里有多个仓库时，这次要改的那几个；其余只读（见 repos.py）
     group_id: str = ""  # 通用模式：放进某个分组
+    incognito: bool = False  # 对话模式：无痕临时对话（不读不写记忆、不进历史检索）
 
 
 class BatchSessionIn(BaseModel):
@@ -195,6 +197,13 @@ class KnowledgeIn(BaseModel):
     content: str
     keywords: str = ""
     scope: str = ""
+    kind: str = ""
+    importance: int | None = None
+
+
+class KnowledgePatch(BaseModel):
+    importance: int | None = None
+    kind: str | None = None
 
 
 # 起了就不管的后台活（新对话起标题）：asyncio 只弱引用 task，不攥着会被中途回收
@@ -422,7 +431,7 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
     @app.post("/api/talk/personas")
     async def create_talk_persona(body: PersonaIn):
         name, prompt = _clean_persona(body)
-        it = store.persona_create(name, prompt)
+        it = store.persona_create(name, prompt, share_profile=body.share_profile)
         if body.activate:
             prefs.save({"talk_persona": it["id"]})
         return {"item": it, **_talk_presets_payload()}
@@ -430,7 +439,7 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
     @app.put("/api/talk/personas/{pid}")
     async def update_talk_persona(pid: str, body: PersonaIn):
         name, prompt = _clean_persona(body)
-        it = store.persona_update(pid, name, prompt)
+        it = store.persona_update(pid, name, prompt, share_profile=body.share_profile)
         if not it:
             raise HTTPException(404, "这个角色预设不在了")
         return {"item": it, **_talk_presets_payload()}
@@ -608,6 +617,8 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
             gid = body.group_id.strip()
             if gid and store.group_get(gid):
                 init_upd["group_id"] = gid
+        if mode == "talk" and body.incognito:
+            init_upd["meta"] = {"incognito": True}
         store.update_session(s["id"], **init_upd)
         s = store.get_session(s["id"])
         if mode == "code":
@@ -1087,7 +1098,10 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
     async def add_knowledge(body: KnowledgeIn):
         if not body.title.strip() or not body.content.strip():
             raise HTTPException(400, "标题和内容都要填")
-        return store.kb_save(title=body.title, content=body.content, keywords=body.keywords, scope=body.scope, source="user")
+        return store.kb_save(
+            title=body.title, content=body.content, keywords=body.keywords, scope=body.scope,
+            source="user", kind=body.kind or None, importance=body.importance,
+        )
 
     @app.put("/api/knowledge/{kid}")
     async def edit_knowledge(kid: str, body: KnowledgeIn):
@@ -1095,8 +1109,23 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
             raise HTTPException(404, "这一条已经不在了")
         if not body.title.strip() or not body.content.strip():
             raise HTTPException(400, "标题和内容都要填")
-        return store.kb_save(title=body.title, content=body.content, keywords=body.keywords, scope=body.scope,
-                             source="user", kid=kid)
+        return store.kb_save(
+            title=body.title, content=body.content, keywords=body.keywords, scope=body.scope,
+            source="user", kid=kid, kind=body.kind or None, importance=body.importance,
+        )
+
+    @app.patch("/api/knowledge/{kid}")
+    async def patch_knowledge(kid: str, body: KnowledgePatch):
+        cur = store.kb_get(kid)
+        if not cur:
+            raise HTTPException(404, "这一条已经不在了")
+        return store.kb_save(
+            title=cur["title"], content=cur["content"], keywords=cur["keywords"], scope=cur["scope"],
+            source=cur.get("source") or "ai", kid=kid,
+            kind=body.kind if body.kind is not None else cur.get("kind"),
+            importance=body.importance if body.importance is not None else cur.get("importance"),
+            touch_used=False,
+        )
 
     @app.delete("/api/knowledge/{kid}")
     async def delete_knowledge(kid: str):
@@ -1300,11 +1329,22 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
         cur_prefs = prefs.get()
         use_web = (cur_prefs["talk_web"] == "on") if body.web_search is None else bool(body.web_search)
         talk_tone = cur_prefs.get("talk_tone", "natural")
+        talk_memory_on = cur_prefs.get("talk_memory", "on") == "on"
+        persona_id = ""
         persona_prompt = ""
+        share_profile = True
+        is_incog = bool((s.get("meta") or {}).get("incognito"))
         if s["mode"] == "talk" and cur_prefs.get("talk_persona"):
             per = store.persona_get(cur_prefs["talk_persona"])
             if per:
+                persona_id = per["id"]
                 persona_prompt = per["prompt"]
+                share_profile = bool(per.get("share_profile", True))
+        if s["mode"] == "talk" and not is_incog:
+            cur_meta = dict(s.get("meta") or {})
+            if str(cur_meta.get("persona_id") or "") != persona_id:
+                cur_meta["persona_id"] = persona_id
+                store.update_session(sid, touch=False, meta=cur_meta)
 
         async def run(ctl):
             llm = LLM(turn_cfg(cfg, s["mode"]))
@@ -1317,9 +1357,15 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
                                      context_window=cfg.context_window, max_parallel=cfg.max_parallel,
                                      explore_mode=cur_prefs["explore"],
                                      web_search=use_web if s["mode"] == "talk" else False,
-                                     talk_tone=talk_tone, persona_prompt=persona_prompt)
+                                     talk_tone=talk_tone, persona_prompt=persona_prompt,
+                                     persona_id=persona_id, share_profile=share_profile,
+                                     talk_memory_on=talk_memory_on)
             finally:
                 await llm.close()
+            if s["mode"] == "talk" and not is_incog and talk_memory_on:
+                done_t = store.get_turn(t["id"])
+                if done_t and done_t["status"] == "done" and talk_memory.should_extract(store, sid, text):
+                    _schedule_talk_memory(sid, persona_id)
 
         try:
             ts = turns.start(t["id"], sid, run)
@@ -1330,6 +1376,49 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
             _bg_tasks.add(task)
             task.add_done_callback(_bg_tasks.discard)
         return {"turn_id": t["id"]}
+
+    _extracting_sessions: set[str] = set()
+
+    def _schedule_talk_memory(sid: str, persona_id: str = "") -> bool:
+        if sid in _extracting_sessions:
+            return False
+        cfg = cfg_store.load()
+        if not cfg.configured:
+            return False
+        _extracting_sessions.add(sid)
+        task = asyncio.create_task(_extract_talk_memory(sid, persona_id))
+        _bg_tasks.add(task)
+        task.add_done_callback(_bg_tasks.discard)
+        return True
+
+    async def _extract_talk_memory(sid: str, persona_id: str = "") -> None:
+        """后台异步提炼对话长期记忆：强制关思考 + 低温度，不阻塞主对话也不浪费推理 token。"""
+        llm = LLM(dataclasses.replace(cfg_store.load(), thinking="off", temperature=0.2))
+        try:
+            res = await asyncio.wait_for(talk_memory.consolidate(llm, store, sid, persona_id=persona_id), 45)
+            if res.get("saved"):
+                broadcast({"type": "talk_memory_saved", "session_id": sid,
+                           "count": res["saved"], "titles": res["titles"]})
+        except Exception:  # noqa: BLE001 — 后台记忆整理失败不影响正常聊天
+            return
+        finally:
+            _extracting_sessions.discard(sid)
+            await llm.close()
+
+    @app.post("/api/sessions/{sid}/flush-memory")
+    async def flush_talk_memory(sid: str):
+        """切走对话时顺手整理未同步的聊天轮次（不阻塞界面，后台静默跑）。"""
+        s = _session(sid)
+        if s["mode"] != "talk" or (s.get("meta") or {}).get("incognito"):
+            return {"queued": False}
+        if prefs.get().get("talk_memory", "on") != "on":
+            return {"queued": False}
+        if turns.running_for(sid):
+            return {"queued": False}
+        if not talk_memory.should_extract(store, sid, force=True):
+            return {"queued": False}
+        pid = str((s.get("meta") or {}).get("persona_id") or "")
+        return {"queued": _schedule_talk_memory(sid, pid)}
 
     async def _retitle(sid: str, text: str, attached: str, ts) -> None:
         """新对话的标题先是截断的原话，和这一轮并行让模型概括一个；人在这期间改过名就不动。"""

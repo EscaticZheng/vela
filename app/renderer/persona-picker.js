@@ -100,9 +100,10 @@ function paint() {
     ? data.personas.map((p) => {
       const on = data.active_persona === p.id;
       const preview = p.prompt.replace(/\s+/g, ' ').slice(0, 48) + (p.prompt.length > 48 ? '…' : '');
+      const memTag = p.share_profile === false ? '白纸' : '知背景';
       return `<div class="per-row${on ? ' is-on' : ''}">
-        <button type="button" class="pm-item per-pick" role="menuitemradio" aria-checked="${on}" data-persona="${m.esc(p.id)}">
-          <span class="pm-text"><span class="pm-name">${m.esc(p.name)}</span><span class="pm-desc">${m.esc(preview)}</span></span>
+        <button type="button" class="pm-item per-pick" role="menuitemradio" aria-checked="${on}" data-persona="${m.esc(p.id)}" title="拥有独立专属记忆 · ${p.share_profile === false ? '不读取基础个人背景' : '了解你的基础背景'}">
+          <span class="pm-text"><span class="pm-name">${m.esc(p.name)}<span class="pm-def">${memTag}</span></span><span class="pm-desc">${m.esc(preview)}</span></span>
           <span class="pm-check">${on ? check : ''}</span>
         </button>
         <div class="per-acts">
@@ -114,10 +115,10 @@ function paint() {
     : '<p class="pm-note">还没有自己的角色，可以捏一个顺手聊得来的。</p>';
 
   $('#personaMenu').innerHTML = `
-    <div class="pm-h">说话语气</div>
+    <div class="pm-h">说话语气 <span class="per-sub">共用默认记忆</span></div>
     ${toneRows}
     <div class="pm-sep"></div>
-    <div class="pm-h per-h"><span>自定义角色</span><button type="button" class="link-btn" data-per-new>+ 新建角色</button></div>
+    <div class="pm-h per-h"><span>自定义角色 <span class="per-sub">各自独立记忆</span></span><button type="button" class="link-btn" data-per-new>+ 新建角色</button></div>
     ${perRows}
     <div class="pm-sep"></div>
     <p class="pm-note">仅作用于对话模式，下一句话起生效。</p>`;
@@ -189,7 +190,7 @@ async function onMenuClick(e) {
   if (del) {
     const it = data.personas.find((x) => x.id === del.dataset.perDel);
     if (!it) return;
-    if (!m.confirmInline(`删掉角色「${it.name}」？`)) return;
+    if (!m.confirmInline(`删掉角色「${it.name}」？ta 的专属记忆也会一起清除。`)) return;
     try {
       const r = await m.api('DELETE', `/api/talk/personas/${encodeURIComponent(it.id)}`);
       data = { tones: r.tones, personas: r.personas, active_tone: r.active_tone, active_persona: r.active_persona };
@@ -233,6 +234,7 @@ function openDialog(it) {
   $('#personaIdeasWrap').hidden = !!it;
   f.pname.value = it ? it.name : '';
   f.pprompt.value = it ? it.prompt : '';
+  if (f.share_profile) f.share_profile.checked = it ? (it.share_profile !== false) : true;
   $('#personaMsg').textContent = '';
   $('#personaSubmit').disabled = false;
   dlg.showModal();
@@ -244,6 +246,7 @@ async function onFormSubmit(e) {
   const f = $('#personaForm');
   const name = f.pname.value.trim();
   const prompt = f.pprompt.value.trim();
+  const shareProfile = f.share_profile ? !!f.share_profile.checked : true;
   if (!name || !prompt) {
     $('#personaMsg').textContent = '角色名称和设定都要填';
     return;
@@ -251,8 +254,8 @@ async function onFormSubmit(e) {
   $('#personaSubmit').disabled = true;
   try {
     const r = editingId
-      ? await m.api('PUT', `/api/talk/personas/${encodeURIComponent(editingId)}`, { name, prompt })
-      : await m.api('POST', '/api/talk/personas', { name, prompt, activate: true });
+      ? await m.api('PUT', `/api/talk/personas/${encodeURIComponent(editingId)}`, { name, prompt, share_profile: shareProfile })
+      : await m.api('POST', '/api/talk/personas', { name, prompt, share_profile: shareProfile, activate: true });
     data = { tones: r.tones, personas: r.personas, active_tone: r.active_tone, active_persona: r.active_persona };
     $('#personaDlg').close();
     render();

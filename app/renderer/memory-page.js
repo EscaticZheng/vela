@@ -14,6 +14,9 @@ let items = [];
 let procs = [];
 let rts = [];
 let skills = [];
+let personas = [];
+let talkMemoryOn = true;
+let noteFilter = 'all'; // 'all' | 'work' | 'talk' | 'talk:<pid>'
 let login = null; // { supported, on, blocked }：开机自启
 let closeText = ''; // 关掉窗口后还做不做（跟着设置「常规」里点关闭按钮时怎么办）
 let editing = null; // 正在改的那条的 id；'new' = 新加
@@ -94,16 +97,22 @@ export function closeMemory() {
 
 async function load() {
   try {
-    [items, procs, rts, skills, login, closeText] = await Promise.all([
+    let presets = null;
+    let prefs = null;
+    [items, procs, rts, skills, presets, prefs, login, closeText] = await Promise.all([
       m.api('GET', '/api/knowledge'),
       m.api('GET', '/api/procedures'),
       m.api('GET', '/api/routines'),
       m.api('GET', '/api/skills').catch(() => []),
+      m.api('GET', '/api/talk/presets').catch(() => null),
+      m.api('GET', '/api/prefs').catch(() => null),
       m.login ? m.login.get() : null,
       m.closeNote ? m.closeNote() : '',
     ]);
+    personas = presets?.personas || [];
+    talkMemoryOn = prefs?.talk_memory !== 'off';
     m.changed?.();
-  } catch (e) { m.toast(e.message); items = []; procs = []; rts = []; skills = []; }
+  } catch (e) { m.toast(e.message); items = []; procs = []; rts = []; skills = []; personas = []; }
   render();
 }
 
@@ -114,7 +123,19 @@ const LAST = {
 const day = (ts) => new Date(ts * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const dateOnly = (ts) => new Date(ts * 1000).toLocaleDateString('zh-CN');
 const fileName = (f) => f.split(/[\\/]/).filter(Boolean).pop();
-const where = (scope) => (scope ? `仅限「${scope.split(/[\\/]/).filter(Boolean).pop()}」` : '');
+const isTalkScope = (sc) => sc === 'talk' || String(sc || '').startsWith('talk:');
+const personaNameOf = (sc) => {
+  if (!String(sc || '').startsWith('talk:')) return '';
+  const pid = sc.slice(5);
+  return personas.find((p) => p.id === pid)?.name || '已删角色';
+};
+const where = (scope) => {
+  if (!scope) return '';
+  if (scope === 'talk') return '对话 · 默认';
+  if (scope.startsWith('talk:')) return `角色 · ${personaNameOf(scope)}`;
+  return `仅限「${scope.split(/[\\/]/).filter(Boolean).pop()}」`;
+};
+const KIND_LABEL = { profile: '基础背景', milestone: '重要经历', preference: '偏好习惯', recent: '近期' };
 
 function routineItem(r) {
   const e = m.esc;
@@ -192,13 +213,25 @@ function procItem(p) {
 function noteItem(it) {
   const e = m.esc;
   const sc = where(it.scope);
+  const talk = isTalkScope(it.scope);
+  const imp = Number(it.importance ?? 3);
+  const pinned = imp >= 5;
+  const tier = talk
+    ? (pinned ? '<span class="nt-badge is-core" title="核心记忆，永不淡忘">核心</span>'
+      : imp <= 2 ? '<span class="nt-badge is-recent" title="近期小细节，过一阵未再提起会自然淡忘">近期</span>'
+        : '')
+    : '';
+  const kLabel = talk && KIND_LABEL[it.kind] && !(it.kind === 'recent' && imp <= 2)
+    ? `<span class="nt-badge">${e(KIND_LABEL[it.kind])}</span>` : '';
   return `<article class="nt-card">
     <div class="nt-top">
       <div class="nt-title-row">
         <b>${e(it.title)}</b>
-        ${sc ? `<span class="nt-scope">${e(sc)}</span>` : ''}
+        ${sc ? `<span class="nt-scope${talk ? ' is-talk' : ''}">${e(sc)}</span>` : ''}
+        ${tier}${kLabel}
       </div>
       <div class="nt-acts">
+        ${talk ? `<button type="button" class="icon-btn nt-star${pinned ? ' is-on' : ''}" data-star="${it.id}" aria-label="${pinned ? '取消永不忘' : '设为永不忘'}" title="${pinned ? '已设为核心记忆（永不淡忘），点一下取消' : '设为核心记忆（永不淡忘）'}">${m.icon('star')}</button>` : ''}
         <button type="button" class="icon-btn" data-edit="${it.id}" aria-label="改这一条" title="改">${m.icon('edit')}</button>
         <button type="button" class="icon-btn" data-del="${it.id}" aria-label="删掉这一条" title="删掉">${m.icon('trash')}</button>
       </div>
@@ -251,6 +284,34 @@ function renderBootBar() {
   </div>`;
 }
 
+function renderNoteFilter() {
+  const box = $('#memFilter');
+  if (!box) return;
+  if (page !== 'memory' || tab !== 'notes') {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.hidden = false;
+  const e = m.esc;
+  const count = (fn) => items.filter(fn).length;
+  const pills = [
+    { id: 'all', label: '全部', n: items.length },
+    { id: 'talk', label: '对话 · 默认', n: count((x) => x.scope === 'talk') },
+    ...personas.map((p) => ({ id: `talk:${p.id}`, label: `角色 · ${p.name}`, n: count((x) => x.scope === `talk:${p.id}`) })),
+    { id: 'work', label: '工作与项目', n: count((x) => !isTalkScope(x.scope)) },
+  ];
+  if (!pills.some((p) => p.id === noteFilter)) noteFilter = 'all';
+  box.innerHTML = `<div class="mem-talk-bar">
+      <span class="rt-boot-dot${talkMemoryOn ? ' on' : ''}" aria-hidden="true"></span>
+      <span class="rt-boot-text"><b>对话长期记忆</b> · ${talkMemoryOn ? '已开启，自动记住重要经历与偏好，细枝末节会自然淡忘' : '已暂停，对话模式不再读取或沉淀记忆'}</span>
+      <button type="button" class="btn btn-sec btn-sm" data-talk-mem="${talkMemoryOn ? 0 : 1}">${talkMemoryOn ? '暂停' : '开启'}</button>
+    </div>
+    <div class="mem-pills" role="tablist" aria-label="按来源筛选">
+      ${pills.map((p) => `<button type="button" class="mem-pill${noteFilter === p.id ? ' is-on' : ''}" data-nfilter="${e(p.id)}">${e(p.label)}${p.n ? `<span class="n">${p.n}</span>` : ''}</button>`).join('')}
+    </div>`;
+}
+
 function render() {
   const isRoutines = page === 'routines';
   if (!isRoutines && !MEM_TABS.has(tab)) {
@@ -278,14 +339,42 @@ function render() {
   if (isRoutines && closeText) intro = intro.replace('关掉窗口后它留在后台照样做', closeText);
   $('#memIntro').textContent = intro;
   renderBootBar();
+  renderNoteFilter();
 
-  const form = (e) => `<form class="nt-card mem-edit" data-form="${e ? e.id : 'new'}">
+  const scopeOpts = (cur) => {
+    const opts = [
+      { v: '', l: '工作与通用' },
+      { v: 'talk', l: '对话 · 默认角色' },
+      ...personas.map((p) => ({ v: `talk:${p.id}`, l: `角色 · ${p.name}` })),
+    ];
+    if (cur && !opts.some((o) => o.v === cur)) opts.push({ v: cur, l: where(cur) || cur });
+    return opts.map((o) => `<option value="${m.esc(o.v)}"${o.v === cur ? ' selected' : ''}>${m.esc(o.l)}</option>`).join('');
+  };
+  const defScope = (noteFilter === 'talk' || noteFilter.startsWith('talk:'))
+    ? noteFilter
+    : (noteFilter === 'all' && document.body.classList.contains('talk') ? 'talk' : '');
+  const form = (e) => {
+    const sc = e ? (e.scope || '') : defScope;
+    const isCore = e ? Number(e.importance ?? 3) >= 5 : isTalkScope(sc);
+    const kVal = e?.kind || (isTalkScope(sc) ? 'profile' : 'fact');
+    return `<form class="nt-card mem-edit" data-form="${e ? e.id : 'new'}">
       <label>标题<input name="title" value="${m.esc(e?.title || '')}" maxlength="60" required></label>
       <label>内容<textarea name="content" rows="3" maxlength="600" required>${m.esc(e?.content || '')}</textarea></label>
+      <div class="mem-edit-row">
+        <label>归属<select name="scope">${scopeOpts(sc)}</select></label>
+        <label>分类<select name="kind">
+          <option value="profile"${kVal === 'profile' ? ' selected' : ''}>基础背景（跨模式了解）</option>
+          <option value="milestone"${kVal === 'milestone' ? ' selected' : ''}>重要经历</option>
+          <option value="preference"${kVal === 'preference' ? ' selected' : ''}>偏好与习惯</option>
+          <option value="recent"${kVal === 'recent' ? ' selected' : ''}>近期近况</option>
+          <option value="fact"${kVal === 'fact' ? ' selected' : ''}>常规条目</option>
+        </select></label>
+      </div>
       <label>别的叫法（可不填，空格隔开）<input name="keywords" value="${m.esc(e?.keywords || '')}"></label>
-      <input type="hidden" name="scope" value="${m.esc(e?.scope || '')}">
+      <label class="mem-core-chk"><input type="checkbox" class="vela-chk" name="core"${isCore ? ' checked' : ''}><span>设为核心记忆（永不淡忘）</span></label>
       <div class="dlg-actions"><span class="spacer"></span><button type="button" class="btn btn-sec btn-sm" data-cancel>取消</button>
       <button type="submit" class="btn btn-pri btn-sm">保存</button></div></form>`;
+  };
 
   let list = [];
   let html = '';
@@ -299,7 +388,10 @@ function render() {
     list = procs.filter((p) => hit(`${p.title} ${p.when_text} ${p.steps}`));
     html = list.map(procItem).join('');
   } else {
-    list = items.filter((e) => hit(`${e.title} ${e.content} ${e.keywords}`));
+    const byFilter = (x) => (noteFilter === 'all' ? true
+      : noteFilter === 'work' ? !isTalkScope(x.scope)
+        : x.scope === noteFilter);
+    list = items.filter((e) => byFilter(e) && hit(`${e.title} ${e.content} ${e.keywords}`));
     html = (editing === 'new' ? form(null) : '') + list.map((e) => (editing === e.id ? form(e) : noteItem(e))).join('');
   }
 
@@ -316,6 +408,30 @@ function render() {
 }
 
 async function onClick(e) {
+  const nf = e.target.closest('[data-nfilter]');
+  if (nf) { noteFilter = nf.dataset.nfilter; editing = null; return render(); }
+  const tm = e.target.closest('[data-talk-mem]');
+  if (tm) {
+    const next = tm.dataset.talkMem === '1';
+    try {
+      await m.api('PUT', '/api/prefs', { talk_memory: next ? 'on' : 'off' });
+      talkMemoryOn = next;
+      render();
+      m.toast(next ? '已开启对话长期记忆' : '已暂停对话长期记忆');
+    } catch (err) { m.toast(err.message); }
+    return;
+  }
+  const st = e.target.closest('[data-star]');
+  if (st) {
+    const it = items.find((x) => x.id === st.dataset.star);
+    if (!it) return;
+    const nextImp = Number(it.importance ?? 3) >= 5 ? 3 : 5;
+    try {
+      await m.api('PATCH', `/api/knowledge/${it.id}`, { importance: nextImp });
+      m.toast(nextImp === 5 ? `已将「${it.title}」设为永不忘` : `已取消「${it.title}」的核心锁定`);
+      return load();
+    } catch (err) { return m.toast(err.message); }
+  }
   const ed = e.target.closest('[data-edit]');
   if (ed) { editing = ed.dataset.edit; return render(); }
   if (e.target.closest('[data-cancel]')) { editing = null; return render(); }
@@ -380,7 +496,14 @@ async function onSave(e) {
   e.preventDefault();
   const f = e.target;
   const el = f.elements;
-  const body = { title: el.title.value, content: el.content.value, keywords: el.keywords.value, scope: el.scope.value };
+  const body = {
+    title: el.title.value,
+    content: el.content.value,
+    keywords: el.keywords.value,
+    scope: el.scope.value,
+    kind: el.kind?.value || 'fact',
+    importance: el.core?.checked ? 5 : 3,
+  };
   try {
     if (f.dataset.form === 'new') await m.api('POST', '/api/knowledge', body);
     else await m.api('PUT', `/api/knowledge/${f.dataset.form}`, body);

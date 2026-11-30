@@ -678,8 +678,8 @@ code.flink { font-family: var(--mono); }
 .plan li.doing .mk { color: var(--teal); }
 
 /* ---- 例行任务 / 技能与记忆：嵌在主区域的管理页，开着时对话区让位 ---- */
-body.mem-open #codeBar, body.mem-open #scroller, body.mem-open #bottom, body.mem-open #changes, body.mem-open #msgNav,
-body.set-open #codeBar, body.set-open #scroller, body.set-open #bottom, body.set-open #changes, body.set-open #msgNav,
+body.mem-open #codeBar, body.mem-open #archiveBar, body.mem-open #handoffBar, body.mem-open #incognitoBar, body.mem-open #scroller, body.mem-open #bottom, body.mem-open #changes, body.mem-open #msgNav,
+body.set-open #codeBar, body.set-open #archiveBar, body.set-open #handoffBar, body.set-open #incognitoBar, body.set-open #scroller, body.set-open #bottom, body.set-open #changes, body.set-open #msgNav,
 body.welcome #msgNav { display: none !important; }
 #memPage, #setPage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #memPage[hidden], #setPage[hidden] { display: none; }
@@ -762,6 +762,26 @@ body.welcome #msgNav { display: none !important; }
 .nt-top { display: flex; align-items: flex-start; gap: 10px; }
 .nt-title-row { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
 .nt-scope { font-size: 12px; color: var(--muted); background: var(--paper-2); border-radius: 999px; padding: 1px 8px; line-height: 1.5; }
+.nt-scope.is-talk { background: var(--teal-soft); color: var(--teal-ink); }
+.nt-badge { font-size: 11.5px; color: var(--muted); background: var(--paper-2); border: 1px solid var(--line-soft); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.nt-badge.is-core { background: var(--teal-soft); border-color: transparent; color: var(--teal-ink); font-weight: 500; }
+.nt-badge.is-recent { opacity: .82; }
+.nt-star.is-on { color: var(--teal); }
+.nt-star.is-on .ic path { fill: currentColor; }
+#memFilter { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+#memFilter[hidden] { display: none; }
+.mem-talk-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-2); font-size: 13px; color: var(--ink-2); }
+.mem-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.mem-pill { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper-elev); color: var(--ink-2); font: inherit; font-size: 12.5px; cursor: pointer; transition: background .12s ease, border-color .12s ease, color .12s ease; }
+.mem-pill:hover { background: var(--paper-3); color: var(--ink); }
+.mem-pill.is-on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal-ink); font-weight: 500; }
+.mem-pill .n { font-size: 11.5px; color: var(--muted); }
+.mem-pill.is-on .n { color: var(--teal-ink); opacity: .8; }
+.mem-edit-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mem-edit select { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font: inherit; font-size: 13.5px; color: var(--ink); outline: 0; }
+.mem-edit select:focus { outline: 2px solid var(--teal); outline-offset: 2px; }
+.mem-edit .mem-core-chk { flex-direction: row; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink-2); cursor: pointer; }
+.mem-edit .mem-core-chk input.vela-chk { width: 15px; height: 15px; padding: 0; border-radius: 4.5px; }
 .mem-body { font-size: 14px; color: var(--ink-2); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .nt-src { color: var(--ink-2); font-weight: 500; }
@@ -973,6 +993,7 @@ body.talk #personaWrap { display: inline-flex; }
 #personaBtn.is-custom:hover { background: var(--teal-soft); color: var(--teal-ink); }
 #personaMenu { width: 356px; overflow-y: auto; }
 #personaMenu .pm-item { padding: 6px 10px; }
+#personaMenu .pm-def { margin-left: 6px; font-size: 11.5px; font-weight: 400; color: var(--muted); }
 #personaMenu .pm-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .per-h { display: flex; align-items: center; justify-content: space-between; }
 .per-h .link-btn { font-size: 12.5px; font-weight: 500; }
@@ -987,6 +1008,12 @@ body.talk #personaWrap { display: inline-flex; }
 .per-ideas-lbl { font-size: 12.5px; color: var(--muted); }
 .per-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
 .per-idea { height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 999px; }
+.per-sub { margin-left: 6px; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+dialog label.per-toggle { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--paper-2); cursor: pointer; }
+dialog label.per-toggle input.vela-chk { margin-top: 2px; flex: none; width: 15px; height: 15px; padding: 0; border-radius: 4.5px; }
+.per-toggle-t { display: flex; flex-direction: column; gap: 2px; }
+.per-toggle-t b { font-size: 13.5px; font-weight: 500; color: var(--ink); }
+.per-toggle-t small { font-size: 12px; line-height: 1.5; }
 .per-msg { margin: 8px 0 0; font-size: 13px; color: var(--warn); min-height: 0; }
 .per-msg:empty { display: none; }
 #modelWrap { position: relative; display: inline-flex; max-width: 156px; }
@@ -999,7 +1026,15 @@ body.talk #webToggle { display: inline-flex; }
 #webToggle.is-on { background: var(--teal-soft); color: var(--teal-ink); font-weight: 600; }
 #webToggle.is-on .ic { color: var(--teal); }
 #webToggle.is-on:hover { background: var(--teal-soft); color: var(--teal-ink); }
-body.talk #addFolder, body.talk #permWrap, body.talk .side-nav { display: none; }
+body.talk #addFolder, body.talk #permWrap, body.talk #openRoutines { display: none; }
+.new-chat-row { display: flex; align-items: center; gap: 6px; }
+.new-chat-row[hidden] { display: none; }
+.new-chat-row #newChat { flex: 1; min-width: 0; }
+.incog-btn { display: none; flex: none; width: 36px; height: 36px; padding: 0; justify-content: center; }
+body.talk .incog-btn { display: inline-flex; }
+.incog-btn.is-on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal-ink); }
+.thread-item .incog-ic { display: flex; color: var(--muted); flex: none; opacity: .9; }
+.thread-item .incog-ic .ic { width: 14px; height: 14px; }
 #slashMenu { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: 30; max-height: 240px; overflow-y: auto; background: var(--paper-elev); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-md); padding: 8px; display: flex; flex-direction: column; }
 #slashMenu[hidden] { display: none; }
 /* 并行调查（explore-picker.js）：只在代码模式出现，和「手动 / 自动」并排 */
@@ -1275,14 +1310,15 @@ body.mac .tb-pane { margin-right: 4px; }
 .ctx-item:disabled { opacity: .42; cursor: not-allowed; }
 .ctx-sep { height: 1px; background: var(--line-soft); margin: 4px 6px; }
 
-#archiveBar, #handoffBar { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 20px; background: var(--paper-2); border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
-#archiveBar[hidden], #handoffBar[hidden] { display: none; }
-#archiveBar .ic, #handoffBar .ic { width: 15px; height: 15px; color: var(--muted); flex: none; }
+#archiveBar, #handoffBar, #incognitoBar { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 20px; background: var(--paper-2); border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
+#archiveBar[hidden], #handoffBar[hidden], #incognitoBar[hidden] { display: none; }
+#archiveBar .ic, #handoffBar .ic, #incognitoBar .ic { width: 15px; height: 15px; color: var(--muted); flex: none; }
 #handoffBar { background: var(--teal-soft); color: var(--teal-ink); }
 #handoffBar .ic { color: var(--teal); }
-#archiveBar .ab-text, #handoffBar .ab-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-#archiveBar .btn-sm, #handoffBar .btn-sm { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
-#archiveBar .ab-del:hover { background: var(--del-bg); border-color: var(--del-bg); color: var(--del-ink); }
+#incognitoBar { background: var(--paper-3); color: var(--ink-2); }
+#archiveBar .ab-text, #handoffBar .ab-text, #incognitoBar .ab-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#archiveBar .btn-sm, #handoffBar .btn-sm, #incognitoBar .btn-sm { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+#archiveBar .ab-del:hover, #incognitoBar .ab-del:hover { background: var(--del-bg); border-color: var(--del-bg); color: var(--del-ink); }
 
 .handoff-empty { margin: 48px auto 0; max-width: 520px; padding: 18px 20px; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--paper-2); display: flex; align-items: flex-start; gap: 12px; font-size: 14px; color: var(--ink); }
 .handoff-empty .ic { width: 20px; height: 20px; color: var(--teal); flex: none; margin-top: 2px; }

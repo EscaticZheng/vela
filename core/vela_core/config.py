@@ -234,14 +234,15 @@ class Prefs:
     # explore = 代码模式的并行调查（子会话）：auto 模型按任务判断（查的拆、改的尽量不拆）/ always 要查的先拆 / never 不用
     # think_talk / think_chat / think_code = 三种模式各自的思考强度（deepseek 方言的 reasoning_effort；off 是关掉思考），每轮开始时读。
     # talk_web = 对话模式是否开启联网搜索（off / on）
+    # talk_memory = 对话模式是否开启长期记忆（on / off）
     # talk_tone = 对话模式内置语气（natural / concise / warm / candid / pro）；talk_persona = 自定义角色 id（空串 = 用内置语气）
     _THINK = ("off", "low", "high", "max")
     _TONES = ("natural", "concise", "warm", "candid", "pro")
     _DEFAULTS = {"perm": "ask", "explore": "auto", "think_talk": "off", "think_chat": "off", "think_code": "high",
-                 "talk_web": "off", "talk_tone": "natural", "talk_persona": ""}
+                 "talk_web": "off", "talk_memory": "on", "talk_tone": "natural", "talk_persona": ""}
     _CHOICES = {"perm": ("ask", "auto", "bypass"), "explore": ("auto", "always", "never"),
                 "think_talk": _THINK, "think_chat": _THINK, "think_code": _THINK,
-                "talk_web": ("off", "on"), "talk_tone": _TONES}
+                "talk_web": ("off", "on"), "talk_memory": ("off", "on"), "talk_tone": _TONES}
     _STR_KEYS = ("talk_persona",)
 
     def __init__(self, data_dir: Path):

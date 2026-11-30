@@ -35,9 +35,14 @@
 
 <div id="shell">
   <aside id="sidebar">
-    <button class="btn btn-sec btn-wide" id="newChat">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新对话<span class="kbd" id="newChatKbd">Ctrl N</span>
-    </button>
+    <div class="new-chat-row" id="newChatRow">
+      <button class="btn btn-sec btn-wide" id="newChat">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新对话<span class="kbd" id="newChatKbd">Ctrl N</span>
+      </button>
+      <button type="button" class="btn btn-sec incog-btn" id="newIncog" aria-label="新建无痕对话" title="新建无痕对话（不读不记长期记忆，保留在列表里防误丢）">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18M5 10l2-5h10l2 5"/><circle cx="8.5" cy="16" r="2.5"/><circle cx="15.5" cy="16" r="2.5"/><path d="M11 16h2"/></svg>
+      </button>
+    </div>
     <button class="btn btn-sec btn-wide" id="openFolder" hidden>
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>打开文件夹
     </button>
@@ -46,7 +51,7 @@
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/></svg>例行任务<span class="side-row-n"></span>
       </button>
       <button class="side-row" id="openMemory">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>技能与记忆<span class="side-row-n"></span>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><span id="openMemoryLabel">技能与记忆</span><span class="side-row-n"></span>
       </button>
     </div>
     <label class="search">
@@ -101,6 +106,7 @@
             <button type="button" class="btn btn-sec btn-sm" id="memoryAdd" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加一条</button>
           </div>
           <div id="memBoot" hidden></div>
+          <div id="memFilter" hidden></div>
           <div id="memoryList" role="tabpanel"></div>
         </div>
       </div>
@@ -189,6 +195,13 @@
       <span class="ab-text" id="handoffText"></span>
       <span class="spacer"></span>
       <button type="button" class="btn btn-sec btn-sm" id="handoffBack">查看原对话</button>
+    </div>
+    <div id="incognitoBar" hidden>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18M5 10l2-5h10l2 5"/><circle cx="8.5" cy="16" r="2.5"/><circle cx="15.5" cy="16" r="2.5"/><path d="M11 16h2"/></svg>
+      <span class="ab-text" id="incognitoText">无痕对话 · 不读不记长期记忆，保留在列表里防误丢，不用时手动删除即可</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec btn-sm" id="incogExit">退出无痕</button>
+      <button type="button" class="btn btn-sec btn-sm ab-del" id="incogDelete" hidden>删除</button>
     </div>
     <div id="scroller">
       <div id="welcome" class="col">
@@ -398,6 +411,10 @@
     </div>
     <label>叫什么<input name="pname" autocomplete="off" placeholder="比如：嘴毒老友、深夜树洞、某个虚构人物" required maxlength="30"></label>
     <label>ta 是谁、怎么说话<textarea name="pprompt" rows="6" placeholder="随便写，比如：你是我认识多年的损友，爱吐槽但讲义气，别给我列一二三四，平时怎么聊天就怎么回我…" required maxlength="4000"></textarea></label>
+    <label class="per-toggle">
+      <input type="checkbox" class="vela-chk" name="share_profile" checked>
+      <span class="per-toggle-t"><b>了解我的基础背景</b><small class="muted">开启后 ta 会知道你的称呼、职业等基础信息；关闭则是一张白纸，只记得你们之间的专属聊天。</small></span>
+    </label>
     <p class="muted per-msg" id="personaMsg" aria-live="polite"></p>
     <div class="dlg-actions">
       <span class="spacer"></span>

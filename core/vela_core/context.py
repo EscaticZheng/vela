@@ -275,6 +275,16 @@ SUMMARY_SYSTEM = (
     "4. 到这段为止还没做完的事、用户还没回答的问题\n"
     "只写原文里有的，不要推测，不要寒暄，不要复述工具调用的过程。")
 
+TALK_SUMMARY_SYSTEM = (
+    "你在帮一个聊天伙伴整理较早的聊天脉络。它之后只看得到这份摘要和更近的几轮对话，看不到下面这段较早的原文；"
+    "对话还在继续，只总结到这段为止聊过的内容。\n"
+    "按下面几项写，简洁自然，中文，不超过 1000 字，没有的项就省略：\n"
+    "1. 聊了哪些话题、事情的前因后果与关键事实（人名、时间、重要细节保持原样）\n"
+    "2. 对方的情绪变化、核心顾虑、立场或看法\n"
+    "3. 双方达成的共识、约定、顺嘴起的外号或共同梗\n"
+    "4. 还没聊完的话头或留着待续的念头\n"
+    "只写原文里有的，不要点评说教，不要寒暄。")
+
 
 def turn_starts(history: list[dict]) -> list[int]:
     """每一轮用户消息的下标。有 vela_turn 就只认它（干活中途补充的话、核对结果也是 user 消息，不是新一轮）。"""
@@ -333,7 +343,7 @@ def transcript(msgs: list[dict], said, caps: tuple[int, int, int]) -> str:
     return "\n".join(out)
 
 
-def summary_request(old: str, msgs: list[dict], said, window: int) -> list[dict]:
+def summary_request(old: str, msgs: list[dict], said, window: int, *, mode: str = "chat") -> list[dict]:
     """摘要请求本身也得装得下：先按常规字数上限写，太长就收紧，再不行掐掉中间。"""
     budget = window * 0.5
     text = ""
@@ -344,8 +354,10 @@ def summary_request(old: str, msgs: list[dict], said, window: int) -> list[dict]
     else:
         keep = int(budget * 0.9)  # 汉字按 1 字 1 token 算，字数这样取不会超
         text = text[: keep // 3] + "\n…（中间太长，省略）…\n" + text[-(keep - keep // 3):]
-    body = (f"以前的摘要（更早的部分）：\n{old}\n\n" if old else "") + f"较早的对话原文：\n{text}\n\n写交接摘要。"
-    return [{"role": "system", "content": SUMMARY_SYSTEM}, {"role": "user", "content": body}]
+    sys_prompt = TALK_SUMMARY_SYSTEM if mode == "talk" else SUMMARY_SYSTEM
+    tail = "整理这段聊天脉络。" if mode == "talk" else "写交接摘要。"
+    body = (f"以前的摘要（更早的部分）：\n{old}\n\n" if old else "") + f"较早的对话原文：\n{text}\n\n{tail}"
+    return [{"role": "system", "content": sys_prompt}, {"role": "user", "content": body}]
 
 
 # ---- 轮内：要缩的旧材料先让模型写成要点 ----

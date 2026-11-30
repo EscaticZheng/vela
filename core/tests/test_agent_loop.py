@@ -359,15 +359,16 @@ def test_prefs_perm_round_trip(tmp_path):
     from vela_core.config import Prefs
     p = Prefs(tmp_path)
     assert p.get() == {"perm": "ask", "explore": "auto", "think_talk": "off", "think_chat": "off", "think_code": "high",
-                       "talk_web": "off", "talk_tone": "natural", "talk_persona": ""}
+                       "talk_web": "off", "talk_memory": "on", "talk_tone": "natural", "talk_persona": ""}
     p.save({"perm": "bypass", "junk": 1})
-    p.save({"perm": "nonsense", "think_code": "default", "talk_web": "yes", "talk_tone": "bogus"})
+    p.save({"perm": "nonsense", "think_code": "default", "talk_web": "yes", "talk_memory": "maybe", "talk_tone": "bogus"})
     assert Prefs(tmp_path).get() == {"perm": "bypass", "explore": "auto", "think_talk": "off", "think_chat": "off",
-                                     "think_code": "high", "talk_web": "off", "talk_tone": "natural", "talk_persona": ""}
-    p.save({"think_chat": "max", "think_talk": "low", "talk_web": "on", "talk_tone": "candid", "talk_persona": "p123"})
+                                     "think_code": "high", "talk_web": "off", "talk_memory": "on",
+                                     "talk_tone": "natural", "talk_persona": ""}
+    p.save({"think_chat": "max", "think_talk": "low", "talk_web": "on", "talk_memory": "off", "talk_tone": "candid", "talk_persona": "p123"})
     cur = Prefs(tmp_path).get()
     assert cur["think_chat"] == "max" and cur["think_talk"] == "low" and cur["think_code"] == "high"
-    assert cur["talk_web"] == "on" and cur["talk_tone"] == "candid" and cur["talk_persona"] == "p123"
+    assert cur["talk_web"] == "on" and cur["talk_memory"] == "off" and cur["talk_tone"] == "candid" and cur["talk_persona"] == "p123"
 
 
 def test_run_python_without_folder_goes_through_the_loop(tmp_path):

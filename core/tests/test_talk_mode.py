@@ -211,13 +211,14 @@ def test_talk_tones_and_custom_persona_prompt(tmp_path):
         assert sp not in seen
         seen.add(sp)
     assert "客服腔" in prompts.talk_system(tone="natural")
+    assert "先接人，不接活" in prompts.talk_system(tone="warm")
     assert "别顺着哄" in prompts.talk_system(tone="candid")
 
     # 自定义角色优先于内置语气，同时保留联网搜索约束
     custom = prompts.talk_system(web=True, tone="warm", persona_prompt="你是毒舌老友，平时互怼惯了。")
     assert custom.startswith("你是毒舌老友，平时互怼惯了。")
     assert "已开启联网搜索" in custom
-    assert "下班后和老朋友闲聊" not in custom
+    assert "先接人，不接活" not in custom
 
 
 def test_talk_personas_crud_and_prefs(api_client):

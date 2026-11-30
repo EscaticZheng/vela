@@ -25,6 +25,13 @@ def _fmt(e: dict) -> str:
 
 def context(store: Store, query: str, folder: str = "") -> str:
     entries = store.kb_list(folder)
+    # 跨模式软互通：通用办公模式（folder == ""）顺带了解对话模式沉淀的「基础个人背景（profile）」，
+    # 但不引入情感经历、近期情绪吐槽或自定义角色专属记忆；代码模式保持项目纯净。
+    if not folder:
+        profiles = store.kb_list_exact("talk", kind="profile")
+        if profiles:
+            seen_titles = {e["title"] for e in entries}
+            entries = entries + [e for e in profiles if e["title"] not in seen_titles]
     if not entries:
         return ""
     head = "[记住的事] 以前记下的，可能过时：和用户这次说的冲突时以这次为准，并用 remember 更新那一条。"

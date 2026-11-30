@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import agent_home, closing, context, digest, knowledge, longdoc, procedures, prompts, repos, routines, subagent
+from . import agent_home, closing, context, digest, knowledge, longdoc, procedures, prompts, repos, routines, subagent, talk_memory
 from .changes import TurnChanges
 from .llm import LLM, ContextOverflow, ModelUnavailable, Usage, _StreamCancelled, _iter_cancelable
 from .scope import OutOfScope, Scope, default_save_dirs
@@ -387,7 +387,8 @@ async def run_turn(*, llm: LLM, store: Store, session_id: str, turn_id: str, use
                    ctl: TurnControl, images: list[Path] | None = None, data_dir: Path, vision: bool, browser=None, procs=None, pages=None, desktop=None,
                    context_window: int = 128_000, max_parallel: int = 4,
                    explore_mode: str = "auto", routine: dict | None = None,
-                   web_search: bool = False, talk_tone: str = "natural", persona_prompt: str = "") -> None:
+                   web_search: bool = False, talk_tone: str = "natural", persona_prompt: str = "",
+                   persona_id: str = "", share_profile: bool = True, talk_memory_on: bool = True) -> None:
     """routine：这一轮是到点自动开始的例行任务（routines.py），照它点名的做法做，并告诉模型用户多半不在。"""
     sess = store.get_session(session_id) or {}
     scope = Scope.from_json(sess.get("scope"))
@@ -451,8 +452,22 @@ async def run_turn(*, llm: LLM, store: Store, session_id: str, turn_id: str, use
         ref_ctx = ""
         if scope.files:
             ref_ctx, ref_imgs = await _prep("ref_files", read_reference_files, list(scope.files), ctx, default=("", []))
+        is_incog = bool((sess.get("meta") or {}).get("incognito"))
+        stable_mem, dynamic_mem = "", ""
+        if talk_memory_on and not is_incog:
+            stable_mem, dynamic_mem = await _prep(
+                "talk_memory",
+                lambda: talk_memory.build_context(
+                    store, user_text=user_text, session_id=session_id,
+                    persona_id=persona_id, share_profile=share_profile,
+                ),
+                default=("", ""),
+            )
         system = prompts.talk_system(web=bool(tools), tone=talk_tone, persona_prompt=persona_prompt)
-        content = prompts.talk_user_message(user_text, ref_ctx)
+        if stable_mem:
+            system += "\n\n" + stable_mem
+        extra_talk = "\n\n".join(x for x in (dynamic_mem, ref_ctx) if x)
+        content = prompts.talk_user_message(user_text, extra_talk)
     elif mode == "code":
         from . import gitinfo, project_info
         from .code_tools import code_tools, shell_name
@@ -965,10 +980,11 @@ def _stored_summary(sess: dict, history: list[dict]) -> tuple[str, int]:
     return "", 0
 
 
-async def _summarize(llm: LLM, old: str, msgs: list[dict], window: int, cancel: asyncio.Event | None = None) -> str:
+async def _summarize(llm: LLM, old: str, msgs: list[dict], window: int, cancel: asyncio.Event | None = None,
+                     *, mode: str = "chat") -> str:
     out = ""
     try:
-        async for kind, val in _iter_cancelable(llm.stream(context.summary_request(old, msgs, _user_said, window), None), cancel):
+        async for kind, val in _iter_cancelable(llm.stream(context.summary_request(old, msgs, _user_said, window, mode=mode), None), cancel):
             if kind == "text":
                 out += val
     except _StreamCancelled:
@@ -1031,7 +1047,10 @@ async def _history_for_turn(*, llm: LLM, store: Store, session_id: str, sess: di
     rec = {"id": "ctx-summary", "kind": "memory", "label": "正在整理较早的对话…", "ok": True}
     ctl.emit({"type": "tool_start", "id": rec["id"], "label": rec["label"], "kind": "memory"})
     try:
-        text = await asyncio.wait_for(_summarize(llm, old, history[base:upto], window, ctl.cancel), SUMMARY_TIMEOUT)
+        text = await asyncio.wait_for(
+            _summarize(llm, old, history[base:upto], window, ctl.cancel, mode=sess.get("mode") or "chat"),
+            SUMMARY_TIMEOUT,
+        )
         if ctl.cancel.is_set():
             return with_summary(old), past_view
         if not text:
