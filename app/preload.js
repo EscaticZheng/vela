@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('vela', {
     install: () => ipcRenderer.invoke('update:install'),
   },
   pickSaveZip: (name) => ipcRenderer.invoke('dialog:saveZip', name),
+  pickImport: (kind) => ipcRenderer.invoke('dialog:importPick', kind),
   pickFiles: () => ipcRenderer.invoke('dialog:files'),
   pickFolder: () => ipcRenderer.invoke('dialog:folder'),
   isDir: (p) => ipcRenderer.invoke('fs:isDir', p),

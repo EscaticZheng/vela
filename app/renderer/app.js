@@ -310,6 +310,9 @@ const state = {
   })(),
   archivedView: false, // 侧栏当前是否在看「已归档」列表
   archivedCount: 0, // 当前模式下已归档的对话数量
+  sessionTotal: 0, // 当前视图（活跃 / 已归档）的总会话数，用于分页加载
+  sessionHasMore: false,
+  sessionLoadingMore: false,
   batch: false, // 侧栏是否处于批量管理模式
   selected: new Set(), // 批量管理选中的对话 id
   batchConfirmDel: false, // 批量删除二次确认状态
@@ -371,18 +374,27 @@ function saveCollapsedGroups() {
   try { localStorage.setItem('vela-collapsed-groups', JSON.stringify([...state.collapsedGroups])); } catch { /* 忽略 */ }
 }
 
+const SESSION_PAGE_SIZE = 100;
+let refreshSeq = 0;
+
 async function refreshSessions() {
+  const seq = ++refreshSeq;
   try {
     const q = state.search.trim();
     const arch = state.archivedView ? 'only' : (q ? 'all' : 'active');
+    const limit = q ? 80 : (isCode() ? 200 : SESSION_PAGE_SIZE);
     const [sessions, counts, folders, groups] = await Promise.all([
-      api('GET', `/api/sessions?mode=${state.mode}&archived=${arch}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+      api('GET', `/api/sessions?mode=${state.mode}&archived=${arch}&limit=${limit}&offset=0${q ? `&q=${encodeURIComponent(q)}` : ''}`),
       api('GET', `/api/sessions/counts?mode=${state.mode}`),
       state.mode === 'code' ? api('GET', '/api/folders') : Promise.resolve(state.folders),
       state.mode === 'chat' ? api('GET', '/api/session-groups') : Promise.resolve([]),
     ]);
+    if (seq !== refreshSeq) return;
     state.sessions = sessions;
     state.archivedCount = counts.archived || 0;
+    state.sessionTotal = state.archivedView ? (counts.archived || 0) : (counts.active || 0);
+    state.sessionHasMore = !q && !isCode() && sessions.length >= limit && sessions.length < state.sessionTotal;
+    state.sessionLoadingMore = false;
     state.folders = folders;
     state.groups = groups;
     if (state.draftGroupId && !groups.some((g) => g.id === state.draftGroupId)) {
@@ -706,9 +718,10 @@ function renderSidebar() {
       const g = ts >= today ? 0 : ts >= today - 6 * 86400 ? 1 : 2;
       groups[g][1].push(s);
     }
-    list.innerHTML = groups.filter(([, xs]) => xs.length).map(([h, xs]) =>
+    const archHtml = groups.filter(([, xs]) => xs.length).map(([h, xs]) =>
       `<div class="group-h">${h}</div>` + xs.map((s) => threadItem(s, { groupTag: groupMap.get(s.group_id)?.name || '' })).join('')
     ).join('');
+    list.innerHTML = archHtml + loadMoreHtml();
     return;
   }
   const pinned = [];
@@ -756,7 +769,45 @@ function renderSidebar() {
   if (archived.length) {
     parts.push(`<div class="group-h">已归档</div>` + archived.map((s) => threadItem(s, { showArchTag: true })).join(''));
   }
+  const more = loadMoreHtml();
+  if (more) parts.push(more);
   list.innerHTML = parts.join('');
+}
+
+function loadMoreHtml() {
+  if (!state.sessionHasMore || state.search.trim() || isCode()) return '';
+  const lbl = state.sessionLoadingMore
+    ? '正在加载更多对话…'
+    : `显示更多对话（已显示 ${state.sessions.length} / ${state.sessionTotal}）`;
+  return `<div class="load-more-row"><button type="button" class="btn btn-sec btn-sm load-more-btn" data-load-more ${state.sessionLoadingMore ? 'disabled' : ''}>${lbl}</button></div>`;
+}
+
+async function loadMoreSessions() {
+  if (state.sessionLoadingMore || !state.sessionHasMore || state.search.trim() || isCode()) return;
+  const seq = refreshSeq;
+  const mode = state.mode;
+  const arch = state.archivedView ? 'only' : 'active';
+  const offset = state.sessions.length;
+  state.sessionLoadingMore = true;
+  const btn = $('#threadList [data-load-more]');
+  if (btn) { btn.disabled = true; btn.textContent = '正在加载更多对话…'; }
+  try {
+    const next = await api('GET', `/api/sessions?mode=${mode}&archived=${arch}&limit=${SESSION_PAGE_SIZE}&offset=${offset}`);
+    if (seq !== refreshSeq || state.mode !== mode) return;
+    const seen = new Set(state.sessions.map((s) => s.id));
+    for (const s of next) if (!seen.has(s.id)) state.sessions.push(s);
+    state.sessionHasMore = next.length >= SESSION_PAGE_SIZE && state.sessions.length < state.sessionTotal;
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    state.sessionLoadingMore = false;
+    if (seq === refreshSeq) {
+      const list = $('#threadList');
+      const top = list.scrollTop;
+      renderSidebar();
+      list.scrollTop = top;
+    }
+  }
 }
 
 function findSession(id) {
@@ -1064,6 +1115,7 @@ $('#abDelete').addEventListener('click', async () => {
 });
 
 $('#threadList').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-load-more]')) return loadMoreSessions();
   const nw = e.target.closest('[data-newin]');
   if (nw) return startInFolder(nw.dataset.newin);
   const rm = e.target.closest('[data-rmfolder]');
@@ -1147,6 +1199,11 @@ $('#threadList').addEventListener('click', async (e) => {
   }
   openSession(item.dataset.id);
 });
+$('#threadList').addEventListener('scroll', () => {
+  if (!state.sessionHasMore || state.sessionLoadingMore) return;
+  const el = $('#threadList');
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 180) loadMoreSessions();
+}, { passive: true });
 $('#threadList').addEventListener('contextmenu', (e) => {
   if (state.batch) return;
   const item = e.target.closest('.thread-item');
@@ -3431,5 +3488,209 @@ $('#exportForm').addEventListener('submit', async (e) => {
   } catch (err) {
     $('#exportMsg').textContent = err.message;
     $('#exportSubmit').disabled = false;
+  }
+});
+
+// ---------- 导入外部聊天记录（DeepSeek 等） ----------
+let importPreview = null;
+let importMode = 'talk';
+let importBusy = false;
+
+function fmtBytes(n) {
+  if (!n || n <= 0) return '0 B';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function fmtDateRange(minTs, maxTs) {
+  if (!minTs && !maxTs) return '';
+  const f = (ts) => {
+    const d = new Date(ts * 1000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  if (minTs && maxTs) {
+    const a = f(minTs);
+    const b = f(maxTs);
+    return a === b ? a : `${a} 至 ${b}`;
+  }
+  return f(minTs || maxTs);
+}
+
+function setImportMode(m) {
+  importMode = m === 'chat' ? 'chat' : 'talk';
+  for (const b of document.querySelectorAll('#importModeSeg [data-imp-mode]')) {
+    b.setAttribute('aria-checked', String(b.dataset.impMode === importMode));
+  }
+}
+
+async function openImportPicker(kind) {
+  if (importBusy) return;
+  const picked = await vela.pickImport?.(kind);
+  if (!picked) return;
+  toast('正在扫描导出包…', 2000);
+  let info;
+  try {
+    info = await api('POST', '/api/import/preview', { path: picked });
+  } catch (err) {
+    return toast(err.message || '无法识别这个导入包', 4500);
+  }
+  importPreview = info;
+  setImportMode('talk');
+  $('#importArchived').checked = false;
+  $('#importImages').checked = info.image_count > 0;
+  $('#importUpdateNewer').checked = info.new_sessions === 0 && info.updatable_count > 0;
+
+  const span = fmtDateRange(info.date_min, info.date_max);
+  $('#importSub').textContent = `${info.format_label} · ${info.name}${span ? ` · ${span}` : ''}`;
+
+  const dupSub = info.duplicate_count > 0
+    ? `新增 ${info.new_sessions} · 已存在 ${info.duplicate_count}`
+    : '全部为新对话';
+  const imgSub = info.image_count > 0 ? fmtBytes(info.image_bytes) : '无图片附件';
+  $('#importStats').innerHTML = `
+    <div class="imp-stat"><b>${info.total_sessions}</b><span>对话数（${esc(dupSub)}）</span></div>
+    <div class="imp-stat"><b>${info.total_messages}</b><span>消息条数</span></div>
+    <div class="imp-stat"><b>${info.image_count}</b><span>图片附件（${esc(imgSub)}）</span></div>`;
+
+  const samplesEl = $('#importSamples');
+  if (info.sample_titles?.length) {
+    samplesEl.hidden = false;
+    samplesEl.innerHTML = `<b>内容抽样：</b>${info.sample_titles.slice(0, 4).map((t) => esc(t)).join(' / ')}`;
+  } else {
+    samplesEl.hidden = true;
+  }
+
+  $('#importImagesRow').hidden = info.image_count === 0;
+  $('#importImagesTitle').textContent = `同时导入图片附件（${info.image_count} 张，约 ${fmtBytes(info.image_bytes)}）`;
+
+  $('#importUpdateRow').hidden = info.updatable_count === 0;
+  $('#importUpdateTitle').textContent = `覆盖更新有新内容的已有对话（${info.updatable_count} 个）`;
+
+  $('#importBar').hidden = true;
+  $('#importBar i').style.width = '0%';
+  const msg = $('#importMsg');
+  msg.className = 'muted imp-msg';
+  msg.textContent = info.new_sessions === 0 && info.updatable_count === 0
+    ? '这些对话之前已经全部导入过了。'
+    : '';
+  $('#importSubmit').disabled = info.new_sessions === 0 && info.updatable_count === 0;
+  $('#importCancel').disabled = false;
+  $('#importDlg').showModal();
+}
+
+$('#openImportFolder')?.addEventListener('click', () => openImportPicker('folder'));
+$('#openImportFile')?.addEventListener('click', () => openImportPicker('file'));
+$('#importModeSeg')?.addEventListener('click', (e) => {
+  if (importBusy) return;
+  const b = e.target.closest('[data-imp-mode]');
+  if (b) setImportMode(b.dataset.impMode);
+});
+$('#importCancel')?.addEventListener('click', () => {
+  if (!importBusy) $('#importDlg').close();
+});
+$('#importDlg')?.addEventListener('cancel', (e) => {
+  if (importBusy) e.preventDefault();
+});
+
+$('#importForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!importPreview || importBusy) return;
+  importBusy = true;
+  const submitBtn = $('#importSubmit');
+  const cancelBtn = $('#importCancel');
+  const bar = $('#importBar');
+  const barFill = $('#importBar i');
+  const msg = $('#importMsg');
+  submitBtn.disabled = true;
+  cancelBtn.disabled = true;
+  bar.hidden = false;
+  barFill.style.width = '4%';
+  msg.className = 'muted imp-msg';
+  msg.textContent = '准备导入…';
+
+  const payload = {
+    path: importPreview.path,
+    mode: importMode,
+    archived: $('#importArchived').checked,
+    import_images: importPreview.image_count > 0 && $('#importImages').checked,
+    duplicate_policy: $('#importUpdateNewer').checked ? 'update_newer' : 'skip',
+  };
+
+  let result = null;
+  try {
+    const resp = await fetch(`${core.base}/api/import/stream`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-vela-token': core.token },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) {
+      let detail = `导入失败 (${resp.status})`;
+      try { detail = (await resp.json()).detail || detail; } catch { /* ignore */ }
+      throw new Error(detail);
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let cut;
+      while ((cut = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        for (const line of block.split('\n')) {
+          if (!line.startsWith('data: ')) continue;
+          let ev;
+          try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+          if (ev.type === 'progress') {
+            msg.textContent = ev.message || '正在导入…';
+            const frac = ev.total > 0 ? Math.min(1, ev.done / ev.total) : 0;
+            let pct = 5;
+            if (ev.phase === 'parsing') pct = 5 + frac * 35;
+            else if (ev.phase === 'images') pct = 40 + frac * 35;
+            else if (ev.phase === 'writing') pct = 75 + frac * 23;
+            else if (ev.phase === 'done') pct = 100;
+            barFill.style.width = `${Math.round(pct)}%`;
+          } else if (ev.type === 'result') {
+            result = ev;
+            barFill.style.width = '100%';
+          } else if (ev.type === 'error') {
+            throw new Error(ev.message || '导入失败');
+          }
+        }
+      }
+    }
+    if (!result) throw new Error('导入连接提前结束');
+    importBusy = false;
+    $('#importDlg').close();
+    const parts = [];
+    if (result.imported) parts.push(`导入 ${result.imported} 个对话`);
+    if (result.updated) parts.push(`更新 ${result.updated} 个对话`);
+    if (result.turns) parts.push(`${result.turns} 轮`);
+    if (result.images) parts.push(`${result.images} 张图片`);
+    if (result.skipped) parts.push(`跳过 ${result.skipped} 个重复`);
+    const secs = (result.elapsed_ms / 1000).toFixed(1);
+    const summary = (parts.length ? `已${parts.join('、')}` : '没有新增对话') + `（耗时 ${secs} 秒）`;
+    if (result.imported + result.updated > 0 && state.mode !== result.mode) {
+      toast(summary, {
+        ms: 6000,
+        actionText: result.mode === 'talk' ? '去对话模式查看' : '去通用模式查看',
+        onAction: () => {
+          closeSettingsPage();
+          setMode(result.mode);
+        },
+      });
+    } else {
+      toast(summary, 5000);
+    }
+    await refreshSessions();
+  } catch (err) {
+    importBusy = false;
+    msg.className = 'muted imp-msg bad';
+    msg.textContent = err.message || '导入失败';
+    submitBtn.disabled = false;
+    cancelBtn.disabled = false;
   }
 });

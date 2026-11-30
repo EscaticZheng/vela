@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, agent_home, gitinfo, holidays, page_server, panel, pasted, prompts, routines, support_export, talk_memory
+from . import agent, agent_home, gitinfo, holidays, importers, page_server, panel, pasted, prompts, routines, support_export, talk_memory
 from . import watch as watch_mod
 from .browser import BrowserService
 from .desktop import make_desktop
@@ -186,6 +186,18 @@ class ExportIn(BaseModel):
     session_id: str = ""  # 空 = 最近 days 天的全部对话
     days: int = 7
     app_version: str = ""
+
+
+class ImportPreviewIn(BaseModel):
+    path: str
+
+
+class ImportRunIn(BaseModel):
+    path: str
+    mode: str = "talk"  # talk | chat
+    archived: bool = False
+    import_images: bool = True
+    duplicate_policy: str = "skip"  # skip | update_newer
 
 
 class RoutinePatch(BaseModel):
@@ -511,9 +523,15 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
 
     # ---- 对话 ----
     @app.get("/api/sessions")
-    async def list_sessions(q: str = "", mode: str = "chat", archived: str = "active"):
+    async def list_sessions(
+        q: str = "", mode: str = "chat", archived: str = "active",
+        limit: int = 500, offset: int = 0,
+    ):
         arch = archived if archived in ("active", "only", "all") else "active"
-        rows = store.search(q, mode, archived=arch) if q.strip() else store.list_sessions(mode, archived=arch)
+        if q.strip():
+            rows = store.search(q, mode, limit=max(1, min(limit, 200)), archived=arch)
+        else:
+            rows = store.list_sessions(mode, archived=arch, limit=limit, offset=offset)
         running = {t.session_id for t in turns.all_running()}
         for r in rows:
             r["running"] = r["id"] in running
@@ -1555,5 +1573,82 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
         store.update_session(sid, history=history[:cut] if cut is not None else history, meta=meta)
         store.delete_turns_from(sid, t["seq"])
         return {"ok": True, "restored": restored, "kept": kept}
+
+    # ---- 导入外部聊天记录（DeepSeek 等） ----
+    @app.post("/api/import/preview")
+    async def import_preview(body: ImportPreviewIn):
+        if not (body.path or "").strip():
+            raise HTTPException(400, "先选择要导入的文件夹或文件")
+        try:
+            return await asyncio.to_thread(importers.preview_import, body.path, store)
+        except importers.ImportUserError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/import/run")
+    async def import_run(body: ImportRunIn):
+        if not (body.path or "").strip():
+            raise HTTPException(400, "先选择要导入的文件夹或文件")
+        auto_allow = PERMS.index(prefs.get()["perm"])
+        try:
+            return await asyncio.to_thread(
+                importers.run_import,
+                path_str=body.path,
+                store=store,
+                data_dir=data_dir,
+                mode=body.mode,
+                archived=body.archived,
+                import_images=body.import_images,
+                duplicate_policy=body.duplicate_policy,
+                auto_allow=auto_allow,
+            )
+        except importers.ImportUserError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/import/stream")
+    async def import_stream(body: ImportRunIn):
+        if not (body.path or "").strip():
+            raise HTTPException(400, "先选择要导入的文件夹或文件")
+        auto_allow = PERMS.index(prefs.get()["perm"])
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue[dict | None] = asyncio.Queue()
+
+        def on_progress(ev: dict) -> None:
+            loop.call_soon_threadsafe(q.put_nowait, ev)
+
+        async def worker() -> None:
+            try:
+                res = await asyncio.to_thread(
+                    importers.run_import,
+                    path_str=body.path,
+                    store=store,
+                    data_dir=data_dir,
+                    mode=body.mode,
+                    archived=body.archived,
+                    import_images=body.import_images,
+                    duplicate_policy=body.duplicate_policy,
+                    auto_allow=auto_allow,
+                    on_progress=on_progress,
+                )
+                await q.put({"type": "result", **res})
+            except importers.ImportUserError as e:
+                await q.put({"type": "error", "message": str(e)})
+            except Exception as e:  # noqa: BLE001
+                await q.put({"type": "error", "message": f"导入出错：{e}"})
+            finally:
+                await q.put(None)
+
+        async def gen():
+            task = asyncio.create_task(worker())
+            try:
+                while True:
+                    ev = await q.get()
+                    if ev is None:
+                        break
+                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            finally:
+                if not task.done():
+                    task.cancel()
+
+        return StreamingResponse(gen(), media_type="text/event-stream")
 
     return app

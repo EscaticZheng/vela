@@ -143,6 +143,15 @@
         </div>
       </div>
     </div>
+    <div class="set-card">
+      <div class="set-row set-row-wrap">
+        <div class="set-row-t"><strong>导入聊天记录</strong><p class="muted">从 DeepSeek 网页版导出的文件夹、ZIP 压缩包或 JSON 文件迁入本机，保留思考过程、网页来源与图片附件，支持去重与继续追问。</p></div>
+        <div class="set-row-acts">
+          <button type="button" class="btn btn-sec btn-sm" id="openImportFolder">选择文件夹…</button>
+          <button type="button" class="btn btn-sec btn-sm" id="openImportFile">选择 ZIP / JSON…</button>
+        </div>
+      </div>
+    </div>
     <div class="set-card win-only">
       <div class="set-row-t"><strong>点窗口右上角的关闭按钮时</strong><p class="muted">收到托盘后，例行任务到点照常做；点右下角的轻舟图标打开，在它的菜单里选「退出」才彻底关掉。</p></div>
       <div class="radio-col" role="radiogroup" aria-label="点关闭按钮时" id="closeAction">
@@ -357,6 +366,41 @@
       <span class="spacer"></span>
       <button type="button" class="btn btn-sec" id="exportCancel">取消</button>
       <button type="submit" class="btn btn-pri" id="exportSubmit">导出</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="importDlg" class="import-dlg" aria-labelledby="importDlgTitle">
+  <form method="dialog" id="importForm">
+    <h2 id="importDlgTitle">导入聊天记录</h2>
+    <p class="muted imp-sub" id="importSub"></p>
+    <div class="imp-stats" id="importStats"></div>
+    <div class="imp-samples" id="importSamples" hidden></div>
+    <div class="imp-mode">
+      <span class="imp-lbl">导入到</span>
+      <div class="seg" role="radiogroup" aria-label="目标模式" id="importModeSeg">
+        <button type="button" role="radio" data-imp-mode="talk" aria-checked="true">对话模式</button>
+        <button type="button" role="radio" data-imp-mode="chat" aria-checked="false">通用模式</button>
+      </div>
+    </div>
+    <label class="per-toggle">
+      <input type="checkbox" class="vela-chk" id="importArchived">
+      <span class="per-toggle-t"><b>导入为已归档</b><small class="muted">不塞满当前活跃列表；随时可在侧栏「已归档」查看，搜索照常能命中。</small></span>
+    </label>
+    <label class="per-toggle" id="importImagesRow">
+      <input type="checkbox" class="vela-chk" id="importImages" checked>
+      <span class="per-toggle-t"><b id="importImagesTitle">同时导入图片附件</b><small class="muted">自动压缩并保存在本机，打开对话时可直接查看原图。</small></span>
+    </label>
+    <label class="per-toggle" id="importUpdateRow" hidden>
+      <input type="checkbox" class="vela-chk" id="importUpdateNewer">
+      <span class="per-toggle-t"><b id="importUpdateTitle">覆盖更新已有对话</b><small class="muted">检测到部分已导入过的对话在导出包里有更新内容；不勾选则全部跳过重复项。</small></span>
+    </label>
+    <div class="update-bar" id="importBar" hidden><i></i></div>
+    <p id="importMsg" class="muted imp-msg" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-sec" id="importCancel">取消</button>
+      <button type="submit" class="btn btn-pri" id="importSubmit">开始导入</button>
     </div>
   </form>
 </dialog>

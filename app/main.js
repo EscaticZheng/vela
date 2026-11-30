@@ -520,6 +520,19 @@ ipcMain.handle('dialog:folder', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
   return r.canceled ? [] : r.filePaths;
 });
+ipcMain.handle('dialog:importPick', async (_e, kind) => {
+  if (testPick()) return testPick()[0] || '';
+  const defaultPath = app.getPath('downloads');
+  const opts = kind === 'folder'
+    ? { defaultPath, properties: ['openDirectory'] }
+    : {
+      defaultPath,
+      properties: ['openFile'],
+      filters: [{ name: 'DeepSeek 导出包 (ZIP / JSON)', extensions: ['zip', 'json'] }],
+    };
+  const r = await dialog.showOpenDialog(win, opts);
+  return r.canceled ? '' : (r.filePaths[0] || '');
+});
 ipcMain.handle('shell:open', async (_e, p) => {
   if (typeof p !== 'string' || !OPENABLE.has(path.extname(p).toLowerCase())) return '这类文件不能直接打开';
   return shell.openPath(p); // 成功返回空串

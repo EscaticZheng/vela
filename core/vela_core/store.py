@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .search import index_text, match_query
+from .search import cjk_prefilter_query, index_text, match_query
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -146,6 +146,9 @@ class Store:
                 self._db.execute("ALTER TABLE sessions ADD COLUMN archived_at REAL NOT NULL DEFAULT 0")
             if "group_id" not in cols:
                 self._db.execute("ALTER TABLE sessions ADD COLUMN group_id TEXT NOT NULL DEFAULT ''")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS sessions_list_idx ON sessions(mode, archived_at, pinned_at DESC, updated_at DESC)"
+            )
             rcols = {r[1] for r in self._db.execute("PRAGMA table_info(routines)")}
             if "missed_at" not in rcols:  # 第 1 期的库
                 self._db.execute("ALTER TABLE routines ADD COLUMN missed_at REAL NOT NULL DEFAULT 0")
@@ -193,7 +196,10 @@ class Store:
         r["group_id"] = str(r.get("group_id") or "")
         return r
 
-    def list_sessions(self, mode: str | None = None, *, archived: str = "all") -> list[dict]:
+    def list_sessions(
+        self, mode: str | None = None, *, archived: str = "all",
+        limit: int = 500, offset: int = 0,
+    ) -> list[dict]:
         """archived: 'active' 只看未归档 | 'only' 只看已归档 | 'all' 全部。"""
         sql = "SELECT id, title, mode, scope, meta, pinned_at, archived_at, group_id, updated_at, created_at FROM sessions"
         where: list[str] = []
@@ -208,7 +214,10 @@ class Store:
         if where:
             sql += " WHERE " + " AND ".join(where)
         order = "archived_at DESC, updated_at DESC" if archived == "only" else "(pinned_at > 0) DESC, pinned_at DESC, updated_at DESC"
-        return [self._row(r) for r in self._q(f"{sql} ORDER BY {order} LIMIT 500", tuple(args))]
+        lim = max(1, min(int(limit), 2000))
+        off = max(0, int(offset))
+        args.extend([lim, off])
+        return [self._row(r) for r in self._q(f"{sql} ORDER BY {order} LIMIT ? OFFSET ?", tuple(args))]
 
     def session_counts(self, mode: str | None = None) -> dict[str, int]:
         sql = ("SELECT "
@@ -344,6 +353,25 @@ class Store:
             arch_sql = " AND s.archived_at = 0"
         elif archived == "only":
             arch_sql = " AND s.archived_at > 0"
+        # 有 ≥2 字连续中文时，先用 turns_fts 倒排索引缩小候选轮次再做精确 LIKE，千级会话下可从百毫秒降至几毫秒
+        fts_q = cjk_prefilter_query(text)
+        if fts_q:
+            rows = self._q(
+                "WITH cand_turns AS ("
+                "  SELECT t.session_id FROM turns_fts f JOIN turns t ON t.id = f.turn_id "
+                "  WHERE turns_fts MATCH ? AND (t.user_text LIKE ? OR json_extract(t.display, '$.text') LIKE ?)"
+                "), incog_hits AS ("
+                "  SELECT DISTINCT s2.id AS session_id FROM sessions s2 JOIN turns t2 ON t2.session_id = s2.id "
+                "  WHERE json_extract(s2.meta, '$.incognito') = 1 "
+                "    AND (t2.user_text LIKE ? OR json_extract(t2.display, '$.text') LIKE ?)"
+                ") "
+                "SELECT s.id, s.title, s.mode, s.scope, s.meta, s.pinned_at, s.archived_at, s.group_id, s.updated_at "
+                "FROM sessions s "
+                f"WHERE (? IS NULL OR s.mode=?){arch_sql} "
+                "  AND (s.title LIKE ? OR s.id IN (SELECT session_id FROM cand_turns) OR s.id IN (SELECT session_id FROM incog_hits)) "
+                "ORDER BY (s.archived_at > 0) ASC, (s.pinned_at > 0) DESC, s.pinned_at DESC, s.updated_at DESC LIMIT ?",
+                (fts_q, like, like, like, like, mode, mode, like, limit))
+            return [self._row(r) for r in rows]
         rows = self._q(
             "SELECT DISTINCT s.id, s.title, s.mode, s.scope, s.meta, s.pinned_at, s.archived_at, s.group_id, s.updated_at "
             "FROM sessions s LEFT JOIN turns t ON t.session_id=s.id "
@@ -351,6 +379,95 @@ class Store:
             "ORDER BY (s.archived_at > 0) ASC, (s.pinned_at > 0) DESC, s.pinned_at DESC, s.updated_at DESC LIMIT ?",
             (like, like, like, mode, mode, limit))
         return [self._row(r) for r in rows]
+
+    # ---- 批量导入（外部聊天记录迁移） ----
+    def find_imported_sessions(self, source: str) -> dict[str, dict]:
+        """返回 {import_id: {id, mode, updated_at, import_updated_at, turn_ids}} 供去重和增量更新。"""
+        rows = self._q(
+            "SELECT id, mode, updated_at, archived_at, meta FROM sessions "
+            "WHERE json_extract(meta, '$.import_source') = ?",
+            (source,),
+        )
+        out: dict[str, dict] = {}
+        for r in rows:
+            meta = json.loads(r["meta"] or "{}")
+            iid = str(meta.get("import_id") or "")
+            if not iid:
+                continue
+            out[iid] = {
+                "id": r["id"],
+                "mode": r["mode"],
+                "updated_at": float(r["updated_at"] or 0),
+                "archived_at": float(r["archived_at"] or 0),
+                "import_updated_at": float(meta.get("import_updated_at") or 0),
+            }
+        return out
+
+    def list_turn_ids_for_sessions(self, sids: list[str]) -> list[str]:
+        if not sids:
+            return []
+        out: list[str] = []
+        # SQLite 参数上限 999，分批查
+        for i in range(0, len(sids), 400):
+            chunk = sids[i:i + 400]
+            ph = ",".join("?" for _ in chunk)
+            out.extend(r["id"] for r in self._q(f"SELECT id FROM turns WHERE session_id IN ({ph})", tuple(chunk)))
+        return out
+
+    def import_sessions_batch(self, items: list[dict], *, replace_ids: list[str] | None = None) -> None:
+        """在单个事务里批量写入会话、轮次与 FTS 索引。调用方须已在锁外算好 fts_body 与 JSON 字符串。"""
+        if not items and not replace_ids:
+            return
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                if replace_ids:
+                    for i in range(0, len(replace_ids), 400):
+                        chunk = replace_ids[i:i + 400]
+                        ph = ",".join("?" for _ in chunk)
+                        self._db.execute(f"DELETE FROM turns_fts WHERE session_id IN ({ph})", tuple(chunk))
+                        self._db.execute(f"DELETE FROM turns WHERE session_id IN ({ph})", tuple(chunk))
+                        self._db.execute(f"DELETE FROM sessions WHERE id IN ({ph})", tuple(chunk))
+                if items:
+                    sess_rows = []
+                    turn_rows = []
+                    fts_rows = []
+                    for it in items:
+                        sess_rows.append((
+                            it["id"], it["title"], it["mode"], it["scope_json"], it["history_json"],
+                            int(it.get("auto_allow", 0)), it["meta_json"],
+                            float(it.get("pinned_at", 0.0)), float(it.get("archived_at", 0.0)),
+                            str(it.get("group_id", "")),
+                            float(it["created_at"]), float(it["updated_at"]),
+                        ))
+                        for t in it["turns"]:
+                            turn_rows.append((
+                                t["id"], it["id"], int(t["seq"]), t["user_text"], t["attach_label"],
+                                t["display_json"], t["changes_json"], t["status"],
+                                float(t["started_at"]), t["ended_at"], 0,
+                            ))
+                            if t.get("fts_body"):
+                                fts_rows.append((t["fts_body"], t["id"], it["id"]))
+                    self._db.executemany(
+                        "INSERT INTO sessions(id, title, mode, scope, history, auto_allow, meta, pinned_at, "
+                        "archived_at, group_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        sess_rows,
+                    )
+                    if turn_rows:
+                        self._db.executemany(
+                            "INSERT INTO turns(id, session_id, seq, user_text, attach_label, display, changes, "
+                            "status, started_at, ended_at, undone) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            turn_rows,
+                        )
+                    if fts_rows:
+                        self._db.executemany(
+                            "INSERT INTO turns_fts(body, turn_id, session_id) VALUES (?,?,?)",
+                            fts_rows,
+                        )
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
 
     # ---- turns ----
     def create_turn(self, sid: str, user_text: str, attach_label: str) -> dict:
