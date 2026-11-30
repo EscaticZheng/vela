@@ -492,8 +492,8 @@ dialog input:focus { outline: 2px solid var(--teal); outline-offset: 2px; }
 .toast-act:hover { opacity: 1; }
 
 /* ---- 模式切换（顶栏左侧紧跟品牌） & 分段选择器 ---- */
-.mode-seg, .seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: var(--seg-bg); border: 1px solid var(--line-soft); border-radius: 10px; -webkit-app-region: no-drag; flex: none; }
-.mode-seg button, .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 13px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: background .14s ease, color .14s ease, box-shadow .14s ease; }
+.mode-seg, .seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: var(--seg-bg); border: 1px solid var(--line-soft); border-radius: 10px; -webkit-app-region: no-drag; flex: none; max-width: 100%; }
+.mode-seg button, .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 13px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .14s ease, color .14s ease, box-shadow .14s ease; }
 .mode-seg { padding: 2px; border-radius: 9px; height: 30px; }
 .mode-seg button { height: 24px; padding: 0 10px; border-radius: 6.5px; font-size: 12.5px; }
 .mode-seg button .ic { width: 14px; height: 14px; display: block; color: var(--muted); transition: color .14s ease; }
@@ -851,10 +851,9 @@ dialog textarea:focus { outline: 2px solid var(--teal); outline-offset: 2px; }
 .md-form .dlg-actions { margin-top: 12px; }
 .set-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--paper-elev); }
 .set-card + .set-card { margin-top: 12px; }
-.set-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.set-row-wrap { flex-wrap: wrap; }
-.set-row-acts { display: flex; align-items: center; gap: 6px; flex: none; }
-.set-row-t { flex: 1; min-width: 220px; }
+.set-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; font-size: 13px; }
+.set-row-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: none; max-width: 100%; }
+.set-row-t { flex: 1; min-width: min(220px, 100%); }
 .set-row-t strong { font-size: 14px; }
 .set-row-t p { margin: 3px 0 0; line-height: 1.5; }
 dialog.import-dlg { width: 490px; }
