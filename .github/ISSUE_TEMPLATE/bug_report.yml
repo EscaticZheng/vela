@@ -1,0 +1,112 @@
+name: 🐛 Bug 反馈 / Bug Report
+description: 报告可复现的软件故障、崩溃或功能异常（闲聊与使用咨询请勿在此提交）
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请务必完整填写以下必填项，以便快速定位和修复。
+        **Issues 仅用于跟踪明确的 Bug 与功能建议**——请勿在此进行日常闲聊或非故障类咨询，未按模板填写的内容将被直接关闭。
+
+        > 隐私提醒：粘贴日志或截图前，请先脱敏你的 API Key、私有接口地址及个人文件内容。
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 前置检查 / Pre-submission Checklist
+      description: 提交前请逐项确认（均为必选）
+      options:
+        - label: 我已搜索现有 [Issues](https://github.com/EscaticZheng/vela/issues)，确认没有重复反馈
+          required: true
+        - label: 我确认这是可复现的软件 Bug，而非日常聊天、使用咨询或第三方模型服务本身故障
+          required: true
+        - label: 我已对日志与截图中的 API Key、私有地址及个人隐私内容进行脱敏
+          required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 所属模式 / Mode
+      description: 问题发生在哪个模式或模块？
+      options:
+        - 通用模式（办公 / 文档 / 浏览器 / 例行任务） / General Mode
+        - 代码模式（开发 / Diff / 沙箱命令） / Code Mode
+        - 对话模式（纯 Chat / 记忆 / 角色 / 联网） / Chat Mode
+        - 安装、启动、更新或设置页 / Install, Startup, Update, or Settings
+        - 源码开发或打包构建 / Source Dev or Packaging
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统 / Operating System
+      options:
+        - macOS (Apple Silicon / arm64)
+        - macOS (Intel / x64)
+        - Windows (x64)
+        - 其他 / Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Vela 版本 / Vela Version
+      description: 填写安装包版本号（如 v1.0.0）或源码运行时的 git commit hash
+      placeholder: "例如：v1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: 使用的模型与接口 / Model & Endpoint
+      description: 填写模型名与服务类型（切勿填写 API Key）
+      placeholder: "例如：DeepSeek-Chat / Ollama (qwen2.5) / OpenAI API"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / Bug Description
+      description: 清晰、简明地描述遇到了什么问题
+      placeholder: "例如：在通用模式拖入 .xlsx 文件并点击确认修改后，界面提示保存失败..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to Reproduce
+      description: 按顺序写出能够稳定复现该问题的操作步骤
+      placeholder: |
+        1. 打开 Vela 并切换到「通用」模式
+        2. 拖入 xxx 文件并输入「...」
+        3. 点击「...」后出现报错
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 预期行为与实际结果 / Expected vs Actual Behavior
+      description: 说明你原本预期的正常表现，以及实际发生的结果
+      placeholder: |
+        - 预期行为：
+        - 实际结果：
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志、截图或补充信息 / Logs, Screenshots & Context
+      description: |
+        如为崩溃或后端报错，建议附上相关片段（注意脱敏）或直接拖拽上传截图。
+        本地核心日志位于应用数据目录下的 `logs/core.log`。
+      placeholder: "在此粘贴报错日志片段或拖拽截图（选填）"
+    validations:
+      required: false

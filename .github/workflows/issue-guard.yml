@@ -1,0 +1,126 @@
+name: Issue Template Guard
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  check-template:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate issue follows template
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+
+            // 放行仓库维护者与机器人，避免干扰内部任务记录
+            const exemptRoles = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+            if (exemptRoles.has(issue.author_association) || issue.user?.type === 'Bot') {
+              core.info(`Exempt author (${issue.author_association}), skipping check.`);
+              return;
+            }
+
+            const body = (issue.body || '').trim();
+
+            const templates = [
+              {
+                name: 'Bug Report',
+                requiredHeaders: [
+                  '### 前置检查 / Pre-submission Checklist',
+                  '### 所属模式 / Mode',
+                  '### 问题描述 / Bug Description',
+                  '### 复现步骤 / Steps to Reproduce',
+                  '### 预期行为与实际结果 / Expected vs Actual Behavior',
+                ],
+              },
+              {
+                name: 'Feature Request',
+                requiredHeaders: [
+                  '### 前置检查 / Pre-submission Checklist',
+                  '### 关联范围 / Area',
+                  '### 使用场景与痛点 / Problem & Use Case',
+                  '### 期望方案 / Proposed Solution',
+                ],
+              },
+            ];
+
+            function parseSections(markdown) {
+              const sections = new Map();
+              const lines = markdown.split(/\r?\n/);
+              let currentHeader = null;
+              let buf = [];
+              for (const line of lines) {
+                if (line.startsWith('### ')) {
+                  if (currentHeader !== null) {
+                    sections.set(currentHeader, buf.join('\n').trim());
+                  }
+                  currentHeader = line.trim();
+                  buf = [];
+                } else if (currentHeader !== null) {
+                  buf.push(line);
+                }
+              }
+              if (currentHeader !== null) {
+                sections.set(currentHeader, buf.join('\n').trim());
+              }
+              return sections;
+            }
+
+            const sections = parseSections(body);
+            const matched = templates.find((tpl) =>
+              tpl.requiredHeaders.every((header) => {
+                const content = sections.get(header);
+                return Boolean(content) && content !== '_No response_';
+              })
+            );
+
+            if (matched) {
+              core.info(`Issue #${issue.number} matches template: ${matched.name}`);
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const chooseUrl = `https://github.com/${owner}/${repo}/issues/new/choose`;
+            const readmeUrl = `https://github.com/${owner}/${repo}#readme`;
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issue.number,
+              body: [
+                `@${issue.user.login} 你好！感谢关注 **轻舟 · Vela**。`,
+                '',
+                '当前 Issue **未按模板规范填写**（或为空白/非结构化内容），已被自动关闭。',
+                '',
+                '- 🐛 反馈 Bug 或 ✨ 提出功能建议，请前往 [Issue 模板选择页](' + chooseUrl + ') 选择对应模板并完整填写必填项；',
+                '- 📖 使用与安装说明请先查阅 [README 文档](' + readmeUrl + ')，请勿将 Issues 区作为聊天区。',
+                '',
+                '---',
+                '',
+                `Hi @${issue.user.login}, this issue has been automatically closed because it does not follow a required issue template.`,
+                `Please open a new issue using the [template chooser](${chooseUrl}) for bugs or feature requests, and check the [README](${readmeUrl}) for usage instructions.`,
+              ].join('\n'),
+            });
+
+            try {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issue.number,
+                labels: ['invalid'],
+              });
+            } catch (err) {
+              core.warning(`Failed to add 'invalid' label: ${err.message}`);
+            }
+
+            await github.rest.issues.update({
+              owner,
+              repo,
+              issue_number: issue.number,
+              state: 'closed',
+              state_reason: 'not_planned',
+            });

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 使用文档与快速开始 / Documentation
+    url: https://github.com/EscaticZheng/vela#readme
+    about: 提问或反馈前请先查阅 README 中的快速开始、三种模式说明与打包配置文档（Issues 仅用于 Bug 反馈与功能建议，请勿在此闲聊）。
