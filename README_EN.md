@@ -5,12 +5,12 @@
 <h1 align="center">Vela (轻舟)</h1>
 
 <p align="center">
-  A local-first desktop AI workspace that edits real Office files, runs scheduled routines, drives the browser, and codes in your local repositories.<br>
+  A local-first desktop AI workspace that edits real Office files, runs scheduled routines, drives the browser, codes in your local repositories, and offers a lightweight Chat mode with human-like memory.<br>
   Bring any OpenAI-compatible model. Your chats, files, and history stay on your machine.
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="LICENSE">Apache-2.0 License</a>
+  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="LICENSE">AGPL-3.0 License</a>
 </p>
 
 ---
@@ -29,6 +29,14 @@ Switch to **Code** mode and open any local folder. Every file change is tracked 
 
 ![Code mode demo: edit API endpoint, run pytest, inspect real-time diff panel](assets/demo-code.gif)
 
+### 3. Chat Mode (Pure Chat): Lightweight, token-saving, with human-like memory & personas
+
+Switch to **Chat** mode for everyday conversation with zero local tool overhead: it saves tokens, never modifies files on disk, and optionally supports web search (including vertical search for WeChat Official Accounts and Bilibili, plus Bilibili video key-content extraction) as well as read-only reference files and images.
+
+- **Tones & Custom Personas**: Choose from 5 built-in tones (*Natural*, *Concise*, *Warm*, *Candid*, *Rigorous*) or create custom personas—each with its own isolated memory layer and an optional toggle to share your base profile.
+- **Human-like Long-term Memory & Incognito**: Memories are ranked by importance and evolve with a natural forgetting curve and recall reinforcement. Start an **Incognito** chat anytime to neither read nor record memory.
+- **One-Click Mode Handoff**: When a casual conversation turns into real file work or coding, hand off the thread context directly into **General** or **Code** mode.
+
 ---
 
 ## Design Philosophy
@@ -40,19 +48,19 @@ Vela aims for a quiet middle ground: **simple to look at, safe to trust, capable
 - **One clean workspace, zero setup bloat**: No permanent file tree clutter, no YAML workflow syntax to learn. Drop a folder in and start talking.
 - **Human-readable confirmations & real undo**: Three permission levels (*Manual*, *Auto*, *Bypass*). Every file write snapshots the original first. Irreversible actions—deleting files, `git push`, `git reset --hard`, submitting web forms—still pause for confirmation even in *Auto* mode.
 - **Edits native Office files directly**: Reads and edits `.docx`, `.xlsx`, `.pptx`, and `.pdf` in place while preserving layouts, tables, charts, and formulas. Handles long documents page-by-page with search and a reading ledger instead of overflowing context.
-- **Two modes, one engine**: *General* mode covers document processing, web research with inline citations, an embedded browser pane, desktop UI automation, and scheduled/folder-watched routines. *Code* mode covers repo editing, command execution (sandboxed via `sandbox-exec` on macOS), background dev servers, and live Git diffs.
-- **Model-agnostic & local-first**: Works with any OpenAI-compatible endpoint—DeepSeek, OpenAI, Ollama, vLLM, LM Studio, or your own gateway. Conversations, memories, and caches live in a local SQLite database.
+- **Three modes, one engine**: *General* mode covers document processing, web research with inline citations (including WeChat and Bilibili extraction), an embedded browser pane, desktop UI automation, and scheduled/folder-watched routines. *Code* mode covers repo editing, command execution (sandboxed via `sandbox-exec` on macOS), background dev servers, and live Git diffs. *Chat* mode focuses on fast, low-token conversation with tones, custom personas, human-like long-term memory, incognito threads, and one-click handoff to execution modes.
+- **Model-agnostic & local-first**: Works with any OpenAI-compatible endpoint—DeepSeek, OpenAI, Ollama, vLLM, LM Studio, or your own gateway—with quick inline model switching. Conversations, memories, and caches live in a local SQLite database.
 
 ---
 
-## Two Modes at a Glance
+## Three Modes at a Glance
 
-| | General Mode (Office) | Code Mode (Dev) |
-| --- | --- | --- |
-| **Built for** | Word / Excel / PPT / PDF editing, multi-file summaries, long-doc reading, web search with citations, scheduled & file-triggered routines, browser & desktop automation | Opening local projects, editing code, running builds/tests, starting local dev servers & checking pages, multi-repo write controls |
-| **File Scope** | Only files/folders you explicitly attach (plus creating new outputs in Desktop / Documents / Downloads) | Scoped to the opened project folder (multi-repo workspaces let you choose which repos are writable) |
-| **Rollback** | Automatic pre-edit backups with one-click per-turn **Undo** | Diffs anchored to pre-conversation state; inspect, undo per-file or all, and commit from the side panel |
-| **Reuse & Memory** | Explicit notes (*Remembered*), reusable procedures, calendar/holiday-aware routines | Reads `AGENTS.md` / `VELA.md` / `CLAUDE.md` and supports parallel read-only exploration subagents |
+| | General Mode (Office) | Code Mode (Dev) | Chat Mode (Pure Chat) |
+| --- | --- | --- | --- |
+| **Built for** | Word / Excel / PPT / PDF editing, multi-file summaries, long-doc reading, web search with citations, scheduled & file-triggered routines, browser & desktop automation | Opening local projects, editing code, running builds/tests, starting local dev servers & checking pages, multi-repo write controls | Everyday chat, brainstorming, writing polish, quick web lookups (incl. WeChat & Bilibili), companionship & custom personas |
+| **File Scope** | Only files/folders you explicitly attach (plus creating new outputs in Desktop / Documents / Downloads) | Scoped to the opened project folder (multi-repo workspaces let you choose which repos are writable) | Zero local write tools—never touches your disk; supports read-only reference files/images and optional web search |
+| **Rollback & Handoff** | Automatic pre-edit backups with one-click per-turn **Undo** | Diffs anchored to pre-conversation state; inspect, undo per-file or all, and commit from the side panel | Zero risk of disk modification; one-click handoff carries context into General or Code mode whenever action is needed |
+| **Reuse & Memory** | Explicit notes (*Remembered*), reusable procedures, calendar/holiday-aware routines | Reads `AGENTS.md` / `VELA.md` / `CLAUDE.md` and supports parallel read-only exploration subagents | Human-like long-term memory (importance tiers + forgetting curve + persona isolation), 5 tones & custom personas, incognito chats |
 
 ---
 
@@ -119,7 +127,7 @@ vela/
 │   └── build-mac.sh / build-win.sh / installer.nsi
 ├── core/                    # Python agent core & unit tests
 │   ├── vela_core/           # FastAPI server, agent loop, Office engine, longdoc, browser/desktop, sandbox
-│   └── tests/               # 430+ unit tests
+│   └── tests/               # 460+ unit tests
 └── eval/                    # End-to-end evaluation suite (20-task benchmark + domain evals)
 ```
 
@@ -138,4 +146,4 @@ An end-to-end evaluation suite covering Office files, long documents, web resear
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [GNU AGPL-3.0](LICENSE). Derivative distributions and network services must be open-sourced under AGPL-3.0; please contact the author for commercial licensing.
