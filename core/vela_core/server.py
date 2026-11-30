@@ -324,7 +324,7 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
         """到点（或用户点了「现在做一次」）：开一个普通的聊天对话，带上设的时候的文件范围，按「自动」确认方式跑。"""
         cfg = cfg_store.load()
         if not cfg.configured:
-            raise RuntimeError("还没连上单位的模型服务")
+            raise RuntimeError("还没配置模型服务")
         now = dt.datetime.now()
         sess = store.create_session("chat")
         sid = sess["id"]
@@ -1326,7 +1326,7 @@ def create_app(data_dir: Path, token: str, preset: Path | None = None) -> FastAP
             raise HTTPException(400, "说点什么")
         cfg = cfg_store.load()
         if not cfg.configured:
-            raise HTTPException(412, "还没连上单位的模型服务，先在设置里填地址。")
+            raise HTTPException(412, "还没配置模型服务，先在设置里填地址。")
         if turns.running_for(sid):
             raise HTTPException(409, "上一件事还在做，等它做完，或者直接补充一句")
         scope = Scope.from_json(s["scope"])
