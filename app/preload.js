@@ -1,5 +1,5 @@
 // 界面能用的主进程能力，全部列在这里。界面拿不到 Node。
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('vela', {
   coreInfo: () => ipcRenderer.invoke('core:info'),
@@ -55,7 +55,10 @@ contextBridge.exposeInMainWorld('vela', {
   },
   // 浏览器窗格（pane.js）：占位块的位置、开关、被模态框盖住时让开；后退 / 刷新 / 用系统浏览器打开
   pane: {
-    bounds: (b) => ipcRenderer.send('pane:bounds', b),
+    // 随矩形一起带上渲染进程此刻的页面缩放倍率（getBoundingClientRect 是 CSS 像素，原生视图 setBounds 要窗口 DIP）
+    bounds: (b) => b && ipcRenderer.send('pane:bounds', {
+      x: b.x, y: b.y, width: b.width, height: b.height, zoom: webFrame.getZoomFactor(),
+    }),
     show: (on) => ipcRenderer.send('pane:show', !!on),
     cover: (on) => ipcRenderer.send('pane:cover', !!on),
     back: () => ipcRenderer.send('pane:back'),

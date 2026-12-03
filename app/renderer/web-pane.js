@@ -24,12 +24,30 @@ const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || 
 // 没开过网页时不常驻在标题栏里；AI 打开网页或用户点开网页后才出现，方便随时收起/再展开
 const syncToggle = () => { $('#paneToggle').hidden = !(hasPage || open); };
 
+let rafSync = 0;
 function sync() {
   const pane = window.vela?.pane;
   if (!pane) return;
+  const show = open && hasPage;
+  if (!show) { pane.show(false); return; }
   const r = $('#wpBody').getBoundingClientRect();
-  pane.bounds({ x: r.left, y: r.top, width: r.width, height: r.height });
-  pane.show(open && hasPage);
+  const vv = window.visualViewport;
+  const s = vv ? vv.scale : 1;
+  const ox = vv ? vv.offsetLeft : 0;
+  const oy = vv ? vv.offsetTop : 0;
+  pane.bounds({
+    x: (r.left - ox) * s,
+    y: (r.top - oy) * s,
+    width: r.width * s,
+    height: r.height * s,
+  });
+  pane.show(true);
+}
+
+function scheduleSync() {
+  sync();
+  cancelAnimationFrame(rafSync);
+  rafSync = requestAnimationFrame(sync);
 }
 
 function setOpen(on) {
@@ -38,7 +56,8 @@ function setOpen(on) {
   $('#webPane').hidden = !on;
   $('#paneToggle').setAttribute('aria-pressed', String(on));
   syncToggle();
-  requestAnimationFrame(sync);
+  if (!on) window.vela?.pane?.show(false);
+  else requestAnimationFrame(sync);
   // 代码模式的改动面板据此让位（两个一起开，对话栏会被挤没），见 app.js
   if (was !== on) document.dispatchEvent(new CustomEvent('webpane', { detail: on }));
 }
@@ -98,8 +117,7 @@ function onNav(s) {
   $('#wpBack').disabled = !s.canBack;
   $('#webPane').classList.toggle('wp-loading', !!s.loading);
   syncToggle();
-  sync();
-  requestAnimationFrame(sync);
+  scheduleSync();
 }
 
 const NOTE = 'AI 用浏览器时就在这里，你也可以直接点、直接输入。';
@@ -138,8 +156,15 @@ export function initWebPane() {
     requestAnimationFrame(sync);
   });
 
-  new ResizeObserver(() => sync()).observe($('#wpBody'));
-  window.addEventListener('resize', sync);
+  // 侧栏、主区或外框变化时 #wpBody 即使宽高没变、位置也可能移动，一并监听
+  const ro = new ResizeObserver(sync);
+  for (const sel of ['#wpBody', '#webPane', '#shell', '#sidebar', '#main']) {
+    const el = $(sel);
+    if (el) ro.observe(el);
+  }
+  window.addEventListener('resize', scheduleSync);
+  window.visualViewport?.addEventListener('resize', scheduleSync);
+  window.visualViewport?.addEventListener('scroll', scheduleSync);
   // 模态框开着时让开
   const coverIfDialog = () => pane.cover(!!document.querySelector('dialog[open]'));
   new MutationObserver(coverIfDialog).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });

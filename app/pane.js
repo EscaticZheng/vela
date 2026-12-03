@@ -11,7 +11,7 @@
 // 下载：Playwright 的下载事件要浏览器级的 Browser.downloadWillBegin，这里没有。改由 session 的 will-download
 // 存进「下载」文件夹（重名加序号），核心通过 GET /<令牌>/downloads 取。
 
-const { WebContentsView, shell } = require('electron');
+const { WebContentsView, shell, screen } = require('electron');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -78,6 +78,28 @@ function createPane({ win, send, downloadsDir, log = () => {} }) {
   let want = false; // 界面说窗格开着
   let covered = false; // 界面上有模态对话框，窗格得让开（原生视图压在网页内容上面，对话框会被它挡住）
   let bounds = null;
+  // getBoundingClientRect 返回的是主窗口缩放后的 CSS 像素，而 WebContentsView.setBounds 要的是窗口 DIP 坐标；
+  // 主窗口缩放（如 ⌘/Ctrl + +/-）时不乘回 zoomFactor，窗格就会偏移、盖住聊天区或顶部提示条。
+  // 用左右/上下边界各自换算再相减避免宽高亚像素误差，并钳在窗口内容区内兜底。
+  const toDipBounds = (b) => {
+    const z = Number.isFinite(b.zoom) && b.zoom > 0 ? b.zoom : (win.webContents.getZoomFactor() || 1);
+    const rawX = Number(b.x) || 0;
+    const rawY = Number(b.y) || 0;
+    const rawW = Math.max(0, Number(b.width) || 0);
+    const rawH = Math.max(0, Number(b.height) || 0);
+    let x = Math.round(rawX * z);
+    let y = Math.round(rawY * z);
+    let right = Math.round((rawX + rawW) * z);
+    let bottom = Math.round((rawY + rawH) * z);
+    const [cw, ch] = win.isDestroyed() ? [0, 0] : win.getContentSize();
+    if (cw > 0 && ch > 0) {
+      x = Math.max(0, Math.min(cw, x));
+      y = Math.max(0, Math.min(ch, y));
+      right = Math.max(x, Math.min(cw, right));
+      bottom = Math.max(y, Math.min(ch, bottom));
+    }
+    return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
+  };
   // 窗格窄（常见 500–700px），部分响应式网页在 767px 以下会把侧栏/工作区切成抽屉，
   // AI 点被盖住的按钮一律超时，用户看到的也不是平时的样子（11-03 实测 588px）。所以窄的时候把网页缩小，
   // 让它的 CSS 视口至少有 DESKTOP_W 宽、拿到桌面布局。用户自己缩放过（Ctrl/⌘ + 滚轮、+/-）就以用户的为准，
@@ -97,11 +119,24 @@ function createPane({ win, send, downloadsDir, log = () => {} }) {
     if (Math.abs(wc.getZoomFactor() - autoZoom) > 0.005) wc.setZoomFactor(autoZoom);
   };
   const apply = () => {
+    if (win.isDestroyed()) return;
     const on = want && !covered && !!bounds && bounds.width > 0 && bounds.height > 0;
     if (on) view.setBounds(bounds);
     view.setVisible(on);
     fitZoom();
   };
+  // 跨不同缩放比的显示器移动窗口时 DIP 尺寸可能没变、渲染进程不会触发 resize，重设一次让原生视图重新对齐
+  let lastScale = 0;
+  const checkScale = () => {
+    if (win.isDestroyed()) return;
+    const sf = screen.getDisplayMatching(win.getBounds()).scaleFactor;
+    if (sf !== lastScale) {
+      lastScale = sf;
+      if (want && !covered && bounds) apply();
+    }
+  };
+  win.on('moved', checkScale);
+  screen.on('display-metrics-changed', checkScale);
   // 用户缩放：Electron 只报事件不自己缩，照浏览器的习惯做。0 = 回到自动
   const userZoom = (dir) => {
     userZoomed = true;
@@ -249,7 +284,7 @@ function createPane({ win, send, downloadsDir, log = () => {} }) {
     ready, // 解析成给核心的地址（VELA_PANE）：ws://…/<令牌>，devtools/browser 由核心拼
     setBounds(b) {
       if (!b) return;
-      bounds = { x: Math.round(b.x), y: Math.round(b.y), width: Math.max(0, Math.round(b.width)), height: Math.max(0, Math.round(b.height)) };
+      bounds = toDipBounds(b);
       apply();
     },
     show(on) { want = !!on; apply(); },
@@ -261,7 +296,10 @@ function createPane({ win, send, downloadsDir, log = () => {} }) {
     open(url) { if (/^https?:/i.test(String(url || ''))) wc.loadURL(url); },
     openExternal() { const u = wc.getURL(); if (/^https?:/i.test(u)) shell.openExternal(u); },
     state() { return { url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(), canBack: wc.navigationHistory.canGoBack() }; },
-    close() { server.close(); },
+    close() {
+      screen.removeListener('display-metrics-changed', checkScale);
+      server.close();
+    },
   };
 }
 
